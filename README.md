@@ -54,3 +54,7 @@ npm run dist:linux   # or dist:win
 | `src/main`, `src/preload`, `src/renderer` | The desktop app and its screens |
 
 To support a new kind of model, teach `identify.ts` to recognise it, describe it in `families.ts`, and give it a loader in `workflows.ts`. `tests/graphs.smoke.ts` then checks that the real engine accepts the result. After changing the ComfyUI version, run all the smoke tests.
+
+## License
+
+[MIT](LICENSE). ComfyUI (GPL-3.0) and the models are downloaded separately and have their own licenses; some models limit commercial use, so check a model's page if that matters to you.

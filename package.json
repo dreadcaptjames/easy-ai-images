@@ -5,6 +5,7 @@
   "description": "Make pictures and video with AI on your own computer. No nodes, no accounts, no cloud.",
   "author": "Easy AI Images contributors",
   "homepage": "https://github.com/dreadcaptjames/easy-ai-images",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "desktopName": "easy-ai-images.desktop",
