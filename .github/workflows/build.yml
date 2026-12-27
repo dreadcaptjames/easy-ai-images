@@ -1,0 +1,64 @@
+name: Build
+on:
+  push:
+    branches: [main, 'claude/**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      smoke:
+        description: Also install the real engine and make a picture (slow)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, script: 'dist:win', files: 'dist/*.exe' }
+          - { os: ubuntu-latest, script: 'dist:linux', files: "dist/*.AppImage\ndist/*.deb" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run ${{ matrix.script }}
+      - uses: actions/upload-artifact@v4
+        with: { name: 'easy-ai-images-${{ matrix.os }}', path: '${{ matrix.files }}', if-no-files-found: error }
+
+  # The whole promise on a clean machine: install the engine, fetch a model, make a picture.
+  smoke:
+    if: startsWith(github.ref, 'refs/tags/') || inputs.smoke
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, ubuntu-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run fetch-uv
+      - run: npm run smoke -- tests/catalog.smoke.ts
+      - run: npm run smoke -- tests/generate.smoke.ts
+      - run: npm run smoke -- tests/graphs.smoke.ts
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, smoke]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --draft --generate-notes
+        env: { GH_TOKEN: '${{ github.token }}' }

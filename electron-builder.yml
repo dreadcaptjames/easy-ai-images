@@ -1,0 +1,20 @@
+appId: io.github.dreadcaptjames.easy-ai-images
+productName: Easy AI Images
+artifactName: easy-ai-images-${version}-${os}-${arch}.${ext}
+directories: { output: dist, buildResources: build }
+files: [out/**, package.json, '!node_modules/**']
+extraResources: [{ from: 'vendor/uv/${platform}-${arch}', to: uv }]
+electronLanguages: [en-US]
+win:
+  target: [nsis]
+nsis:
+  # Installs for the current user, so no administrator password is needed.
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+linux:
+  syncDesktopName: true
+  target: [AppImage, deb]
+  category: Graphics
+  maintainer: Easy AI Images contributors <noreply@github.com>
+  synopsis: Make pictures and video with AI on your own computer
