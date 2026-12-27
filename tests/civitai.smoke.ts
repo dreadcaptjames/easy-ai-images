@@ -65,6 +65,7 @@ it('lists files and can look inside them before downloading', async () => {
     if (locked) expect(find(locked)).toMatchObject({ status: 'error', needsToken: 'civitai' })
     console.log(lora?.path, find(locked)?.error)
   } finally {
+    for (const item of [...app.downloads.list()]) await app.downloads.remove(item.id)
     await app.stop()
   }
 }, 180_000)
