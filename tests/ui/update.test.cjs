@@ -25,7 +25,11 @@ const sha = (path) => createHash('sha256').update(readFileSync(path)).digest('he
 function install() {
   if (windows) {
     execFileSync(only(join(root, 'dist'), /win-x64\.exe$/), ['/S'], { timeout: 180_000 })
-    const exe = join(process.env.LOCALAPPDATA, 'Programs', 'easy-ai-images', 'Easy AI Images.exe')
+    // Where Windows itself says the app is, from its list of installed programs.
+    const find = "Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*, HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'Easy AI Images*' } | ForEach-Object { $_.DisplayIcon }"
+    const icon = execFileSync('powershell.exe', ['-NoProfile', '-Command', find], { encoding: 'utf8' }).trim()
+    const exe = icon.split(/\r?\n/)[0].replace(/,\d+$/, '')
+    log('Windows lists it at', JSON.stringify(icon))
     assert.ok(existsSync(exe), `the installer should have made ${exe}`)
     return { exe, file: exe }
   }
