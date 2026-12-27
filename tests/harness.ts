@@ -57,8 +57,13 @@ export async function make(app: App, model: LibraryModel, patch: Partial<GenRequ
     modelId: model.id, prompt: 'a red fox sitting in fresh snow, morning light', negative: '', width: 512, height: 512, count: 1, steps: d.steps, cfg: d.cfg,
     sampler: d.sampler, scheduler: d.scheduler, seed: 7, loras: [], ...patch
   })
+  return settle(app, model.title)
+}
+
+/** Waits for the newest job. */
+export async function settle(app: App, title: string): Promise<Job> {
   const job = app.state().jobs.filter((j) => j.status === 'waiting' || j.status === 'running').at(-1)!
-  await until(`${model.title} finished`, () => !['waiting', 'running'].includes(job.status))
+  await until(`${title} finished`, () => !['waiting', 'running'].includes(job.status))
   if (job.status !== 'done') throw new Error(`${job.error}\n${job.errorDetail}`)
   return job
 }

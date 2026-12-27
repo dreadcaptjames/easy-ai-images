@@ -17,6 +17,8 @@ export function identify(shapes: TensorShapes, filename: string): ModelInfo {
   }
   if (has(/^(control_model\.|controlnet_|zero_convs\.|input_hint_block)/)) return { kind: 'controlnet' }
 
+  if (has(/^detector_(short|full)\./)) return { kind: 'detector' }
+
   const main = identifyDiffusion(shapes, filename)
   if (main) {
     const hasTextEncoder = has(/^(cond_stage_model|conditioner\.embedders|text_encoders)\./)

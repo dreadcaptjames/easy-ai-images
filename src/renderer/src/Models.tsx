@@ -6,8 +6,8 @@ import { Bar, Dialog, useShell } from './ui'
 
 const GROUPS: { title: string; kinds: ModelKind[]; note?: string }[] = [
   { title: 'Models', kinds: ['checkpoint', 'diffusion_model'] }, { title: 'Add-ons', kinds: ['lora', 'embedding'] },
-  { title: 'Helper files', kinds: ['text_encoder', 'vae', 'clip_vision'], note: 'Shared parts that your models use behind the scenes.' },
-  { title: 'Other', kinds: ['controlnet', 'upscaler', 'unknown'], note: 'Not used by easy mode, but available in the advanced ComfyUI view.' }
+  { title: 'Helper files', kinds: ['text_encoder', 'vae', 'clip_vision', 'upscaler', 'detector'], note: 'Shared parts that your models and the picture tools use behind the scenes.' },
+  { title: 'Other', kinds: ['controlnet', 'unknown'], note: 'Not used by easy mode, but available in the advanced ComfyUI view.' }
 ]
 
 export function Models() {

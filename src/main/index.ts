@@ -71,6 +71,7 @@ const api: AsyncApi = {
   },
 
   generate: async (request) => core.generate(request),
+  improve: async (id, tool) => core.improve(id, tool),
   cancelJob: async (id) => core.cancelJob(id),
   gallery: async () => core.gallery(),
   deleteGalleryItem: (id) => core.deleteGalleryItem(id),

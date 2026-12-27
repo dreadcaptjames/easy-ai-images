@@ -4,7 +4,7 @@ export type FamilyId =
 
 export type ModelKind =
   | 'checkpoint' | 'diffusion_model' | 'lora' | 'vae' | 'text_encoder' | 'clip_vision'
-  | 'embedding' | 'controlnet' | 'upscaler' | 'unknown'
+  | 'embedding' | 'controlnet' | 'upscaler' | 'detector' | 'unknown'
 
 export type Media = 'image' | 'video'
 
@@ -135,6 +135,8 @@ export interface DownloadItem {
   needsToken?: SiteId
   /** Downloaded because another model needs it. */
   helperFor?: string
+  /** Something is waiting for it right now, so it doesn't queue behind big models. */
+  urgent?: boolean
 }
 
 export interface StarterPick {
@@ -197,9 +199,15 @@ export interface GenRequest {
   seconds?: number
 }
 
+/** Things that can be done to a finished picture. */
+export type Tool = { kind: 'upscale'; scale: 2 | 4 } | { kind: 'faces'; strength: number }
+
 export interface Job {
   id: string
   request: GenRequest
+  tool?: Tool
+  /** The picture a tool works on. */
+  source?: { id: string; url: string }
   modelTitle: string
   media: Media
   status: 'waiting' | 'running' | 'done' | 'error' | 'cancelled'
@@ -219,6 +227,10 @@ export interface GalleryItem {
   createdAt: number
   modelTitle: string
   request: GenRequest
+  /** Set when a tool changed it, so it is no longer the size that was asked for. */
+  width?: number
+  height?: number
+  tools?: Tool[]
 }
 
 export interface AppState {
@@ -264,6 +276,7 @@ export interface Api {
   importModel(): void
 
   generate(request: GenRequest): void
+  improve(galleryId: string, tool: Tool): void
   cancelJob(id: string): void
   gallery(): GalleryItem[]
   deleteGalleryItem(id: string): void

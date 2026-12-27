@@ -25,7 +25,9 @@ class Fatal extends Error {
 export class Downloads {
   private items: DownloadItem[] = []
   private active = new Map<string, AbortController>()
+  private runs = new Set<Promise<void>>()
   private lastEmit = 0
+  private closing = false
   private saving: Promise<unknown> = Promise.resolve()
   private retryDelay: (attempt: number) => number
 
@@ -41,14 +43,16 @@ export class Downloads {
 
   list = () => this.items
 
-  add(file: RemoteFile, helperFor?: string): DownloadItem {
+  add(file: RemoteFile, helperFor?: string, urgent?: boolean): DownloadItem {
     const existing = this.items.find((item) => item.file.key === file.key && item.file.site === file.site && item.status !== 'done')
     if (existing) {
+      existing.urgent ||= urgent
       if (existing.status === 'error' || existing.status === 'paused') this.resume(existing.id)
+      else this.pump()
       return existing
     }
     this.items = this.items.filter((item) => item.file.key !== file.key)
-    const item: DownloadItem = { id: newId(), file, status: 'queued', received: 0, total: file.size, speed: 0, helperFor }
+    const item: DownloadItem = { id: newId(), file, status: 'queued', received: 0, total: file.size, speed: 0, helperFor, urgent }
     this.items.push(item)
     this.emit(true)
     this.pump()
@@ -82,7 +86,9 @@ export class Downloads {
 
   /** Stops everything without losing progress, for when the app closes. */
   async shutdown(): Promise<void> {
+    this.closing = true
     for (const controller of this.active.values()) controller.abort()
+    await Promise.all(this.runs)
     if (this.items.length) await this.save()
   }
 
@@ -92,17 +98,19 @@ export class Downloads {
 
   private pump(): void {
     for (const item of this.items) {
-      if (this.active.size >= MAX_ACTIVE) return
+      if (!item.urgent && this.active.size >= MAX_ACTIVE) continue
       if (item.status !== 'queued' || this.active.has(item.id)) continue
       const controller = new AbortController()
       this.active.set(item.id, controller)
       item.status = 'downloading'
-      void this.run(item, controller.signal).finally(() => {
+      const run = this.run(item, controller.signal).finally(() => {
+        this.runs.delete(run)
         this.active.delete(item.id)
         if (!this.find(item.id)) void rm(this.partPath(item.id), { force: true }).catch(() => {})
         this.emit(true)
-        this.pump()
+        if (!this.closing) this.pump()
       })
+      this.runs.add(run)
     }
   }
 

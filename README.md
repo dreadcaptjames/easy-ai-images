@@ -7,6 +7,7 @@ It runs [ComfyUI](https://github.com/Comfy-Org/ComfyUI) behind the scenes, so yo
 - **Everything stays on your machine.** No account, no cloud, no telemetry, no content filter.
 - **Finds and installs models** from Civitai and Hugging Face. It looks inside each file, tells you whether it will work before you download it, and fetches the helper files it needs.
 - **Pictures and video**, from a description or from a picture you already have.
+- **Make bigger and Fix faces** on any finished picture. The original is always kept.
 - **Add-ons (LoRAs)** are only offered for models they fit.
 - **No lock-in.** Pictures and models are ordinary files in one folder, you can use models you already have without copying them, and the full ComfyUI editor is one click away in Settings.
 
@@ -50,6 +51,7 @@ npm run dist:linux   # or dist:win
 | `src/core/identify.ts` | Recognises a model from its file header |
 | `src/core/families.ts` | Settings and helper files for each kind of model |
 | `src/core/workflows.ts` | Turns a request into a ComfyUI graph |
+| `src/core/faces.ts` | Finds faces and decides what to redraw |
 | `src/core/installer.ts` | Sets up the engine; the ComfyUI version is pinned here |
 | `src/main`, `src/preload`, `src/renderer` | The desktop app and its screens |
 

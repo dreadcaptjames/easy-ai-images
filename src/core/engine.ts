@@ -42,7 +42,7 @@ export interface EngineOptions {
   onExit(error: string): void
 }
 
-const EXTRA_KINDS = ['checkpoints', 'diffusion_models', 'loras', 'vae', 'text_encoders', 'clip_vision', 'embeddings', 'upscale_models']
+const EXTRA_KINDS = ['checkpoints', 'diffusion_models', 'loras', 'vae', 'text_encoders', 'clip_vision', 'embeddings', 'upscale_models', 'detection']
 
 export class Engine {
   private child?: ChildProcess
@@ -155,8 +155,11 @@ export class GenerationError extends Error {
   constructor(message: string, readonly detail: string) { super(message) }
 }
 
+/** Steps other than sampling that take long enough to show progress for. */
+const SLOW_NODES = ['SamplerCustomAdvanced', 'ImageUpscaleWithModel']
+
 /** Sends one workflow to ComfyUI and follows it to the end. */
-export async function runWorkflow(url: string, graph: Graph, events: RunEvents, signal: AbortSignal): Promise<OutputFile[]> {
+export async function runWorkflow(url: string, graph: Graph, events: RunEvents, signal: AbortSignal): Promise<{ files: OutputFile[]; texts: Record<string, string> }> {
   signal.throwIfAborted()
   const clientId = newId()
   const socket = new WebSocket(`${url.replace(/^http/, 'ws')}/api/ws?clientId=${clientId}`)
@@ -166,8 +169,9 @@ export async function runWorkflow(url: string, graph: Graph, events: RunEvents, 
     socket.onerror = () => reject(new Error('Lost touch with the image engine.'))
   })
 
-  const outputs: OutputFile[] = []
-  const samplers = Object.entries(graph).filter(([, node]) => /Sampler(Advanced|CustomAdvanced)?$/.test(node.class_type) || node.class_type === 'SamplerCustomAdvanced').map(([id]) => id)
+  const files: OutputFile[] = []
+  const texts: Record<string, string> = {}
+  const samplers = Object.entries(graph).filter(([, node]) => /Sampler(Advanced|CustomAdvanced)?$/.test(node.class_type) || SLOW_NODES.includes(node.class_type)).map(([id]) => id)
   let promptId = ''
   const early: { type: string; data: Record<string, unknown> }[] = []
 
@@ -178,11 +182,12 @@ export async function runWorkflow(url: string, graph: Graph, events: RunEvents, 
       if (type === 'executing' && data.node) events.progress(-1, stageName(graph[node]?.class_type))
       if (type === 'progress') {
         const part = samplers.indexOf(node)
-        if (part >= 0) events.progress((part + Number(data.value) / Number(data.max)) / samplers.length, 'Painting')
+        if (part >= 0) events.progress((part + Number(data.value) / Number(data.max)) / samplers.length, stageName(graph[node].class_type))
       }
       if (type === 'executed') {
         for (const value of Object.values((data.output ?? {}) as Record<string, unknown>)) {
-          if (Array.isArray(value)) outputs.push(...value.filter((file): file is OutputFile => Boolean(file?.filename) && file.type === 'output'))
+          if (typeof (value as unknown[])?.[0] === 'string') texts[node] = (value as string[])[0]
+          else if (Array.isArray(value)) files.push(...value.filter((file): file is OutputFile => Boolean(file?.filename) && file.type === 'output'))
         }
       }
       if (type === 'execution_success') resolve()
@@ -220,7 +225,7 @@ export async function runWorkflow(url: string, graph: Graph, events: RunEvents, 
   signal.addEventListener('abort', cancel)
   try {
     await finished
-    return outputs
+    return { files, texts }
   } finally {
     signal.removeEventListener('abort', cancel)
     socket.onclose = null
@@ -246,6 +251,8 @@ function stageName(type = ''): string {
   if (/Loader/.test(type)) return 'Loading the model'
   if (/TextEncode/.test(type)) return 'Reading your description'
   if (/Sampler/.test(type)) return 'Painting'
+  if (/Upscale/.test(type)) return 'Adding detail'
+  if (/Face/.test(type)) return 'Looking for faces'
   if (/VAEDecode|Save|CreateVideo/.test(type)) return 'Finishing up'
   return 'Getting ready'
 }

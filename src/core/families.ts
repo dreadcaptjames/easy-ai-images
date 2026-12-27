@@ -32,6 +32,8 @@ export const HELPERS: Record<string, Helper> = Object.fromEntries([
   helper('vae-wan22', 'Video decoder (Wan 2.2)', 'vae', 'Comfy-Org/Wan_2.2_ComfyUI_Repackaged', 'split_files/vae/wan2.2_vae.safetensors', 1409400960, /^wan_?2\.2_vae.*\.safetensors$/i),
   helper('vae-sd', 'Image decoder (SD 1.5)', 'vae', 'stabilityai/sd-vae-ft-mse-original', 'vae-ft-mse-840000-ema-pruned.safetensors', 334641190, /^vae-ft-mse-840000.*\.safetensors$/i),
   helper('vae-sdxl', 'Image decoder (SDXL)', 'vae', 'stabilityai/sdxl-vae', 'sdxl_vae.safetensors', 334641164, /^sdxl_vae.*\.safetensors$/i),
+  helper('upscaler', 'Upscaler (Real-ESRGAN)', 'upscaler', 'Comfy-Org/Real-ESRGAN_repackaged', 'RealESRGAN_x4plus.safetensors', 66857836, /^RealESRGAN_x4plus\.safetensors$/i),
+  helper('face-finder', 'Face finder (MediaPipe)', 'detector', 'Comfy-Org/mediapipe', 'detection/mediapipe_face_fp32.safetensors', 5423900, /^mediapipe_face.*\.safetensors$/i)
 ].map((h) => [h.id, h]))
 
 export interface Family {
@@ -137,5 +139,5 @@ export function loraFits(lora: FamilyId | undefined, model: FamilyId | undefined
 
 export const FOLDERS: Record<ModelKind, string> = {
   checkpoint: 'checkpoints', diffusion_model: 'diffusion_models', lora: 'loras', vae: 'vae', text_encoder: 'text_encoders',
-  clip_vision: 'clip_vision', embedding: 'embeddings', controlnet: 'controlnet', upscaler: 'upscale_models', unknown: 'other'
+  clip_vision: 'clip_vision', embedding: 'embeddings', controlnet: 'controlnet', upscaler: 'upscale_models', detector: 'detection', unknown: 'other'
 }

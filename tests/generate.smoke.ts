@@ -2,7 +2,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import type { App } from '../src/core/app'
 import { isInstalled } from '../src/core/installer'
-import { ensureEngine, ensureStarter, make, makeApp } from './harness'
+import { ensureEngine, ensureStarter, make, makeApp, settle } from './harness'
 
 // Installs the real engine, downloads a real model, makes a real picture: the whole promise of the app.
 let app: App
@@ -33,6 +33,31 @@ it('starts from an existing picture', async () => {
   const job = await make(app, model, { width: 384, height: 384, steps: 8, startImage: start.name, strength: 0.5, prompt: 'a white wolf in fresh snow' })
   expect(job.results).toHaveLength(1)
   console.log(job.results[0].path)
+})
+
+it('makes a picture bigger', async () => {
+  const model = await ensureStarter(app, 'sd15')
+  const small = await make(app, model, { width: 256, height: 256, steps: 4 })
+  app.improve(small.results[0].id, { kind: 'upscale', scale: 2 })
+  const [big] = (await settle(app, 'upscale')).results
+  expect(big).toMatchObject({ width: 512, height: 512, tools: [{ kind: 'upscale', scale: 2 }] })
+  const png = await readFile(big.path)
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([512, 512])
+  console.log(small.results[0].path, big.path)
+})
+
+it('fixes faces, and says so when there are none', async () => {
+  const model = await ensureStarter(app, 'sd15')
+  const person = await make(app, model, { width: 512, height: 512, steps: 14, seed: 11, prompt: 'photo of a smiling woman in a red coat standing in a street, waist up, looking at the camera' })
+  app.improve(person.results[0].id, { kind: 'faces', strength: 0.4 })
+  const [fixed] = (await settle(app, 'faces')).results
+  console.log(person.results[0].path, fixed.path)
+  expect(await readFile(fixed.path)).not.toEqual(await readFile(person.results[0].path))
+  expect(fixed).toMatchObject({ width: 512, height: 512 })
+
+  const empty = await make(app, model, { width: 256, height: 256, steps: 4, prompt: 'an empty beach' })
+  app.improve(empty.results[0].id, { kind: 'faces', strength: 0.4 })
+  await expect(settle(app, 'no faces')).rejects.toThrow('No faces were found')
 })
 
 it('stops when asked', async () => {

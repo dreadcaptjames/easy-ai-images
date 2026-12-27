@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { loraFits } from '../../core/families'
 import type { GalleryItem, GenDefaults, GenRequest, Job, LibraryModel } from '../../shared/types'
 import { api, useLoaded } from './api'
-import { Bar, Choice, Picture, Slider, useShell } from './ui'
+import { Bar, Choice, ImproveButtons, Picture, Slider, useShell } from './ui'
 
 export interface Prefill { key: number; request?: Partial<GenRequest>; startImage?: { name: string; url: string } }
 
@@ -53,6 +53,7 @@ export function Create({ prefill, visible }: { prefill?: Prefill; visible: boole
   useEffect(() => {
     if (!prefill) return
     const { request, startImage } = prefill
+    setShown(undefined)
     if (startImage) setStart(startImage)
     if (request?.modelId) setModelId(request.modelId)
     if (request?.prompt === undefined) return
@@ -182,6 +183,7 @@ function Stage({ shown, onShow, visible }: { shown?: string; onShow(id?: string)
           ? <figure><Picture item={item} controls /><figcaption>
               <button onClick={() => reuse(item)}>Use these settings</button>
               {item.media === 'image' && <button onClick={() => startFrom(item)}>Start from this picture</button>}
+              <ImproveButtons item={item} />
               <button onClick={() => void attempt(() => api.showInFolder({ gallery: item.id }))}>Show file</button>
             </figcaption></figure>
           : <p className="empty">{state.engine.phase === 'ready' ? 'Your picture will appear here.' : 'Starting the image engine. You can already write your description.'}</p>}
@@ -189,7 +191,7 @@ function Stage({ shown, onShow, visible }: { shown?: string; onShow(id?: string)
       {(items.length > 0 || queued.length > 0) && (
         <div className="strip" aria-label="Recent">
           {queued.map((job) => <div key={job.id} className="tile waiting"><span>Waiting</span><button onClick={() => void attempt(() => api.cancelJob(job.id))}>Cancel</button></div>)}
-          {running && <button className="tile working" aria-current={!shown} onClick={() => onShow(undefined)}>{running.preview ? <img src={running.preview} alt="" /> : null}<span>{Math.round(running.progress * 100)}%</span></button>}
+          {running && <button className="tile working" aria-current={!shown} onClick={() => onShow(undefined)}>{running.source || running.preview ? <img src={running.source?.url ?? running.preview} alt="" /> : null}<span>{Math.round(running.progress * 100)}%</span></button>}
           {items.slice(0, 24).map((i) => <button key={i.id} className="tile" aria-current={i === item && !showJob} onClick={() => onShow(i.id)}><Picture item={i} /></button>)}
         </div>
       )}
@@ -203,9 +205,11 @@ function Running({ job }: { job: Job }) {
   if (job.progress > 0 && started.current?.id !== job.id) started.current = { id: job.id, at: Date.now(), from: job.progress }
   const pace = started.current?.id === job.id ? (Date.now() - started.current.at) / Math.max(0.001, job.progress - started.current.from) : 0
   const left = pace && job.progress < 1 && job.progress > started.current!.from ? Math.ceil((pace * (1 - job.progress)) / 1000) : undefined
+  // A tool shows the picture it is working on; its own previews would be of a single face, or nothing.
+  const picture = job.source?.url ?? job.preview
   return (
     <div className="running">
-      <div className="frame" style={{ aspectRatio: `${job.request.width} / ${job.request.height}` }}>{job.preview && <img src={job.preview} alt="Preview of the picture being made" />}</div>
+      <div className="frame" style={{ aspectRatio: `${job.request.width} / ${job.request.height}` }}>{picture && <img src={picture} alt="Preview of the picture being made" />}</div>
       <p><strong>{job.stage}</strong>{left ? <span>{left > 90 ? `about ${Math.round(left / 60)} min left` : `about ${left} seconds left`}</span> : null}</p>
       <Bar label="Progress" value={job.progress || undefined} />
       <button onClick={() => void attempt(() => api.cancelJob(job.id))}>Stop</button>

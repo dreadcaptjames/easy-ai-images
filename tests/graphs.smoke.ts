@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { Engine } from '../src/core/engine'
 import { FAMILIES, HELPERS, helperIds } from '../src/core/families'
 import { enginePaths } from '../src/core/installer'
-import { buildWorkflow } from '../src/core/workflows'
+import { buildFaceFix, buildFaceSearch, buildUpscale, buildWorkflow } from '../src/core/workflows'
 import type { GenRequest, ModelInfo } from '../src/shared/types'
 import { DATA } from './harness'
 
@@ -53,4 +53,22 @@ it.each(CASES)('the engine accepts: %s', async (_name, info, extra) => {
   const body = await reply.json() as { error?: unknown; node_errors?: object }
   expect(body.node_errors ?? {}, JSON.stringify(body)).toEqual({})
   expect(reply.status).toBe(200)
+})
+
+const accepted = async (graph: object) => {
+  const reply = await fetch(`${engine.url}/api/prompt`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: graph }) })
+  const text = await reply.text()
+  expect(reply.status, text).toBe(200)
+  expect(JSON.parse(text).node_errors ?? {}).toEqual({})
+}
+const nameOf = (id: string) => HELPERS[id].file.split('/').pop()!
+
+it('the engine accepts: picture tools', async () => {
+  await accepted(buildUpscale('start.png', nameOf('upscaler'), 2, 'test/x'))
+  await accepted(buildFaceSearch('start.png', nameOf('face-finder'), 1024, 1024).graph)
+})
+
+it.each(CASES.filter(([, info, extra]) => FAMILIES[info.family!].media === 'image' && !extra))('the engine accepts: fixing faces with %s', async (_name, info) => {
+  const request: GenRequest = { modelId: '', prompt: 'x', negative: 'y', width: 512, height: 512, count: 1, seed: 1, loras: [], ...FAMILIES[info.family!].defaults(info) }
+  await accepted(buildFaceFix(request, { info, model: 'model.safetensors', helpers: Object.fromEntries(helperIds(info).map((id) => [id, nameOf(id)])), loras: [], outputPrefix: 'test/x' }, 'start.png', [{ x: 0, y: 0, size: 64 }, { x: 9, y: 9, size: 90 }], 512, 0.4))
 })

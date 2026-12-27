@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { AppState, GalleryItem, GenRequest } from '../../shared/types'
+import type { AppState, GalleryItem, GenRequest, Tool } from '../../shared/types'
 import { api, bytes, duration, useEvent } from './api'
 import { Create, type Prefill } from './Create'
 import { Discover } from './Discover'
@@ -41,6 +41,7 @@ export function AppShell() {
     state, attempt, say, go: setPage,
     reuse: (item: GalleryItem) => open({ request: item.request }),
     startFrom: (item: GalleryItem) => void attempt(async () => open({ startImage: await api.useAsStartImage(item.id) })),
+    improve: (item: GalleryItem, tool: Tool) => void attempt(async () => { await api.improve(item.id, tool); open({}) }),
     useModel: (id: string) => open({ request: { modelId: id } as Partial<GenRequest> })
   }, [state, attempt, say, open])
   if (!state || !shell) return null

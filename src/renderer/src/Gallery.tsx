@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { GalleryItem } from '../../shared/types'
 import { api, useLoaded } from './api'
-import { Dialog, Picture, useShell } from './ui'
+import { Dialog, ImproveButtons, Picture, sizeOf, toolNames, useShell } from './ui'
 
 export function Gallery() {
   const { attempt, reuse, startFrom, go } = useShell()
@@ -26,10 +26,11 @@ export function Gallery() {
           <Picture item={open} controls />
           <div>
             <p className="pre">{open.request.prompt}</p>
-            <dl className="info"><dt>Model</dt><dd>{open.modelTitle}</dd><dt>Size</dt><dd>{open.request.width} × {open.request.height}</dd><dt>Steps</dt><dd>{open.request.steps}</dd><dt>Seed</dt><dd>{open.request.seed}</dd><dt>Made</dt><dd>{new Date(open.createdAt).toLocaleString()}</dd></dl>
+            <dl className="info"><dt>Model</dt><dd>{open.modelTitle}</dd><dt>Size</dt><dd>{sizeOf(open).width} × {sizeOf(open).height}</dd>{open.tools && <><dt>Changes</dt><dd>{toolNames(open.tools)}</dd></>}<dt>Steps</dt><dd>{open.request.steps}</dd><dt>Seed</dt><dd>{open.request.seed}</dd><dt>Made</dt><dd>{new Date(open.createdAt).toLocaleString()}</dd></dl>
             <div className="actions">
               <button className="primary" onClick={() => reuse(open)}>Use these settings</button>
               {open.media === 'image' && <button onClick={() => startFrom(open)}>Start from this picture</button>}
+              <ImproveButtons item={open} />
               <button onClick={() => void attempt(() => api.showInFolder({ gallery: open.id }))}>Show file</button>
               <button className="danger" onClick={() => void attempt(async () => { await api.deleteGalleryItem(open.id); setOpen(undefined) })}>Delete</button>
             </div>

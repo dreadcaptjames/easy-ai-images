@@ -1,4 +1,5 @@
 import type { GenRequest, ModelInfo } from '../shared/types'
+import { detectionTiles, type Region } from './faces'
 import { FAMILIES } from './families'
 
 export type Link = [node: string, output: number]
@@ -29,7 +30,8 @@ class Builder {
   }
 }
 
-export function buildWorkflow(req: GenRequest, files: Resolved): Graph {
+/** Everything that comes before the painting itself: the loaded model, add-ons and words. */
+function prepare(req: GenRequest, files: Resolved) {
   const { info } = files
   if (!info.family) throw new Error('Unknown model type')
   const family = FAMILIES[info.family]
@@ -103,10 +105,36 @@ export function buildWorkflow(req: GenRequest, files: Resolved): Graph {
   const usesNegative = family.negative && !guidanceInPrompt && req.cfg > 1
   let positive = one('CLIPTextEncode', { text: req.prompt, clip })
   const negativeText = req.negative.trim() || (family.media === 'video' ? WAN_NEGATIVE : '')
-  let negative = usesNegative ? one('CLIPTextEncode', { text: negativeText, clip }) : one('ConditioningZeroOut', { conditioning: positive })
+  const negative = usesNegative ? one('CLIPTextEncode', { text: negativeText, clip }) : one('ConditioningZeroOut', { conditioning: positive })
   if (guidanceInPrompt && info.variant !== 'schnell') positive = one('FluxGuidance', { conditioning: positive, guidance: req.cfg })
   const cfg = guidanceInPrompt ? 1 : req.cfg
 
+  /** Paints, starting from a latent picture, and returns the finished image. */
+  const paint = (latent: Link, width: number, height: number, denoise: number, conditions: { positive: Link; negative: Link } = { positive, negative }, seed = req.seed): Link => {
+    let done: Link
+    if (info.family === 'flux2') {
+      let sigmas = one('Flux2Scheduler', { steps: denoise < 1 ? Math.ceil(req.steps / denoise) : req.steps, width, height })
+      if (denoise < 1) sigmas = one('SplitSigmasDenoise', { sigmas, denoise }, 1)
+      done = one('SamplerCustomAdvanced', {
+        noise: one('RandomNoise', { noise_seed: seed }),
+        guider: one('CFGGuider', { model, ...conditions, cfg }),
+        sampler: one('KSamplerSelect', { sampler_name: req.sampler }),
+        sigmas,
+        latent_image: latent
+      })
+    } else {
+      done = one('KSampler', { model, seed, steps: req.steps, cfg, sampler_name: req.sampler, scheduler: req.scheduler, ...conditions, latent_image: latent, denoise })
+    }
+    return one('VAEDecode', { samples: done, vae })
+  }
+  return { b, one, need, family, model, partner, vae, positive, negative, cfg, paint }
+}
+
+export function buildWorkflow(req: GenRequest, files: Resolved): Graph {
+  const { info } = files
+  const ready = prepare(req, files)
+  const { b, one, need, family, model, partner, vae, cfg, paint } = ready
+  let { positive, negative } = ready
   const { width, height } = req
   const picture = files.startImage
     ? one('ImageScale', { image: one('LoadImage', { image: files.startImage }), upscale_method: 'lanczos', width, height, crop: 'center' })
@@ -156,7 +184,7 @@ export function buildWorkflow(req: GenRequest, files: Resolved): Graph {
     latent = one('VAEEncode', { pixels: picture, vae })
     if (req.count > 1) latent = one('RepeatLatentBatch', { samples: latent, amount: req.count })
   } else {
-    const empty = info.family === 'flux2' ? 'EmptyFlux2LatentImage' : ['sd15', 'sd2', 'sdxl'].includes(info.family) ? 'EmptyLatentImage' : 'EmptySD3LatentImage'
+    const empty = info.family === 'flux2' ? 'EmptyFlux2LatentImage' : ['sd15', 'sd2', 'sdxl'].includes(info.family!) ? 'EmptyLatentImage' : 'EmptySD3LatentImage'
     latent = one(empty, { width, height, batch_size: req.count })
   }
   if (editing) {
@@ -165,20 +193,47 @@ export function buildWorkflow(req: GenRequest, files: Resolved): Graph {
     negative = one('ReferenceLatent', { conditioning: negative, latent: reference })
   }
 
-  let done: Link
-  if (info.family === 'flux2') {
-    let sigmas = one('Flux2Scheduler', { steps: denoise < 1 ? Math.ceil(req.steps / denoise) : req.steps, width, height })
-    if (denoise < 1) sigmas = one('SplitSigmasDenoise', { sigmas, denoise }, 1)
-    done = one('SamplerCustomAdvanced', {
-      noise: one('RandomNoise', { noise_seed: req.seed }),
-      guider: one('CFGGuider', { model, positive, negative, cfg }),
-      sampler: one('KSamplerSelect', { sampler_name: req.sampler }),
-      sigmas,
-      latent_image: latent
-    })
-  } else {
-    done = one('KSampler', { model, seed: req.seed, steps: req.steps, cfg, sampler_name: req.sampler, scheduler: req.scheduler, positive, negative, latent_image: latent, denoise })
-  }
-  b.add('SaveImage', { images: one('VAEDecode', { samples: done, vae }), filename_prefix: files.outputPrefix })
+  b.add('SaveImage', { images: paint(latent, width, height, denoise, { positive, negative }), filename_prefix: files.outputPrefix })
+  return b.graph
+}
+
+/** Makes a picture 2 or 4 times bigger. The model always does 4, so 2 is that, halved. */
+export function buildUpscale(image: string, upscaler: string, scale: 2 | 4, outputPrefix: string): Graph {
+  const b = new Builder()
+  const one = (type: string, inputs: Record<string, unknown>): Link => [b.add(type, inputs), 0]
+  let done = one('ImageUpscaleWithModel', { upscale_model: one('UpscaleModelLoader', { model_name: upscaler }), image: one('LoadImage', { image }) })
+  if (scale === 2) done = one('ImageScaleBy', { image: done, upscale_method: 'lanczos', scale_by: 0.5 })
+  b.add('SaveImage', { images: done, filename_prefix: outputPrefix })
+  return b.graph
+}
+
+/** Looks for faces. Returns the graph and, for each tile, the node whose text holds what was found there. */
+export function buildFaceSearch(image: string, detector: string, width: number, height: number): { graph: Graph; nodes: string[] } {
+  const b = new Builder()
+  const picture: Link = [b.add('LoadImage', { image }), 0]
+  const model: Link = [b.add('LoadMediaPipeFaceLandmarker', { model_name: detector }), 0]
+  const nodes = detectionTiles(width, height).map((tile, i) => {
+    const part: Link = i === 0 ? picture : [b.add('ImageCrop', { image: picture, ...tile }), 0]
+    const found = b.add('MediaPipeFaceLandmarker', { face_detection_model: model, image: part, detector_variant: 'both', num_faces: 16, min_confidence: 0.5, missing_frame_fallback: 'empty' })
+    return b.add('PreviewAny', { source: [found, 1] })
+  })
+  return { graph: b.graph, nodes }
+}
+
+/** Redraws each face in close-up, at the size the model knows best, and blends it back in. */
+export function buildFaceFix(req: GenRequest, files: Resolved, image: string, regions: Region[], closeUp: number, strength: number): Graph {
+  const words = req.prompt.trim()
+  const { b, one, vae, paint } = prepare({ ...req, prompt: `detailed face, clear eyes${words && `, ${words}`}` }, files)
+  let picture = one('LoadImage', { image })
+  regions.forEach(({ x, y, size }, i) => {
+    const crop = one('ImageCrop', { image: picture, x, y, width: size, height: size })
+    const large = one('ImageScale', { image: crop, upscale_method: 'lanczos', width: closeUp, height: closeUp, crop: 'disabled' })
+    const redrawn = paint(one('VAEEncode', { pixels: large, vae }), closeUp, closeUp, strength, undefined, req.seed + i)
+    const back = one('ImageScale', { image: redrawn, upscale_method: 'lanczos', width: size, height: size, crop: 'disabled' })
+    const edge = Math.max(4, Math.round(size * 0.16))
+    const mask = one('FeatherMask', { mask: one('SolidMask', { value: 1, width: size, height: size }), left: edge, top: edge, right: edge, bottom: edge })
+    picture = one('ImageCompositeMasked', { destination: picture, source: back, x, y, resize_source: false, mask })
+  })
+  b.add('SaveImage', { images: picture, filename_prefix: files.outputPrefix })
   return b.graph
 }

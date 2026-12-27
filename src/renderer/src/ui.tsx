@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react'
-import type { AppState, GalleryItem } from '../../shared/types'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import type { AppState, GalleryItem, Tool } from '../../shared/types'
 
 export type Page = 'create' | 'discover' | 'models' | 'gallery' | 'settings'
 
@@ -13,6 +13,8 @@ export interface Shell {
   reuse(item: GalleryItem): void
   startFrom(item: GalleryItem): void
   useModel(id: string): void
+  /** Starts a tool on a finished picture and shows it at work on Create. */
+  improve(item: GalleryItem, tool: Tool): void
 }
 export const ShellContext = createContext<Shell>(null!)
 export const useShell = () => useContext(ShellContext)
@@ -57,3 +59,33 @@ export function Picture({ item, controls }: { item: GalleryItem; controls?: bool
     ? <video src={item.url} loop muted autoPlay={controls} controls={controls} onMouseEnter={(e) => void e.currentTarget.play()} onMouseLeave={(e) => { if (!controls) e.currentTarget.pause() }} aria-label={item.request.prompt} />
     : <img src={item.url} alt={item.request.prompt} loading="lazy" />
 }
+
+/** "Make bigger" and "Fix faces", each opening its one choice in place. */
+export function ImproveButtons({ item }: { item: GalleryItem }) {
+  const { improve } = useShell()
+  const [open, setOpen] = useState<Tool['kind']>()
+  const [scale, setScale] = useState<2 | 4>(2)
+  const [strength, setStrength] = useState(0.4)
+  useEffect(() => setOpen(undefined), [item.id])
+  if (item.media !== 'image') return null
+  const { width, height } = sizeOf(item)
+  return (
+    <>
+      <button aria-expanded={open === 'upscale'} onClick={() => setOpen(open === 'upscale' ? undefined : 'upscale')}>Make bigger</button>
+      <button aria-expanded={open === 'faces'} onClick={() => setOpen(open === 'faces' ? undefined : 'faces')}>Fix faces</button>
+      {open && <div className="improve">
+        {open === 'upscale' ? <>
+          <Choice<2 | 4> label="How much bigger" value={scale} onChange={setScale} options={([2, 4] as const).map((value) => ({ value, label: `${value}×, to ${width * value} × ${height * value}` }))} />
+          <button className="primary" onClick={() => improve(item, { kind: 'upscale', scale })}>Make bigger</button>
+        </> : <>
+          <Choice<number> label="How much to redraw" value={strength} onChange={setStrength} options={[{ value: 0.28, label: 'A little' }, { value: 0.4, label: 'Normal' }, { value: 0.55, label: 'A lot' }]} />
+          <button className="primary" onClick={() => improve(item, { kind: 'faces', strength })}>Fix faces</button>
+          <small>Redraws each face up close. The more it redraws, the more the person may change. For small faces, make the picture 2× bigger first.</small>
+        </>}
+      </div>}
+    </>
+  )
+}
+
+export const sizeOf = (item: GalleryItem) => ({ width: item.width ?? item.request.width, height: item.height ?? item.request.height })
+export const toolNames = (tools: Tool[] = []) => tools.map((tool) => (tool.kind === 'upscale' ? `made ${tool.scale}× bigger` : 'faces fixed')).join(', ')

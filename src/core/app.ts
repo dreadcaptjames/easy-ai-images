@@ -1,11 +1,12 @@
-import { copyFile, mkdir, readdir, rm, rmdir, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, open, readdir, rm, rmdir, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import type {
   AppEvents, AppState, DownloadItem, EngineState, GalleryItem, GenRequest, Hardware, Inspection, Job, LibraryModel, ModelDetails, RemoteFile, SearchHit,
-  SearchPage, SearchQuery, Settings, SettingsView, SiteId, StarterPick
+  SearchPage, SearchQuery, Tool, Settings, SettingsView, SiteId, StarterPick
 } from '../shared/types'
 import { Downloads } from './downloads'
-import { Engine, GenerationError, runWorkflow } from './engine'
+import { Engine, GenerationError, runWorkflow, type OutputFile, type RunEvents } from './engine'
+import { faceRegion, mergeFaces, detectionTiles, type Box } from './faces'
 import { FAMILIES, HELPERS, helperIds, unsupportedReason } from './families'
 import { detectHardware } from './hardware'
 import { identify } from './identify'
@@ -16,7 +17,7 @@ import { civitaiDetails, searchCivitai } from './sources/civitai'
 import { helperFile, hfFileUrl, huggingFaceDetails, searchHuggingFace } from './sources/huggingface'
 import { STARTERS } from './starters'
 import { errorText, newId, readJson, shortHash, writeJson, type Fetch } from './util'
-import { buildWorkflow } from './workflows'
+import { buildFaceFix, buildFaceSearch, buildUpscale, buildWorkflow, type Resolved } from './workflows'
 
 export interface Platform {
   version: string
@@ -319,6 +320,27 @@ export class App {
     const model = this.library.get(request.modelId)
     if (!model?.usable) throw new Error(model?.problem ?? 'That model is not ready yet.')
     const job: Job = { id: newId(), request: sanitize(request, model), modelTitle: model.title, media: model.media!, status: 'waiting', progress: 0, stage: 'Waiting', results: [] }
+    this.enqueue(job)
+  }
+
+  /** Makes a finished picture bigger, or fixes the faces in it. The original is kept. */
+  improve(galleryId: string, tool: Tool): void {
+    const item = this.galleryItem(galleryId)
+    if (!item || item.media !== 'image') throw new Error('That picture is gone.')
+    if (tool.kind === 'faces') this.faceModel(item)
+    const clean: Tool = tool.kind === 'upscale' ? { kind: 'upscale', scale: tool.scale === 4 ? 4 : 2 } : { kind: 'faces', strength: Math.min(0.8, Math.max(0.1, Number(tool.strength) || 0.4)) }
+    this.enqueue({ id: newId(), request: item.request, tool: clean, source: { id: item.id, url: item.url }, modelTitle: item.modelTitle, media: 'image', status: 'waiting', progress: 0, stage: 'Waiting', results: [] })
+  }
+
+  /** Faces are redrawn by the model that made the picture, or failing that by any other picture model. */
+  private faceModel(item: GalleryItem): LibraryModel {
+    const models = this.library.list().filter((m) => m.usable && m.media === 'image')
+    const model = models.find((m) => m.id === item.request.modelId) ?? models[0]
+    if (!model) throw new Error('Fixing faces needs a picture model. Get one under Find models first.')
+    return model
+  }
+
+  private enqueue(job: Job): void {
     const open = (j: Job) => j.status === 'waiting' || j.status === 'running'
     this.jobs = [...this.jobs.filter(open), job, ...this.jobs.filter((j) => !open(j)).slice(0, 20)]
     this.jobAborts.set(job.id, new AbortController())
@@ -364,27 +386,27 @@ export class App {
     }
     update({ status: 'running', stage: 'Getting ready' }, true)
     try {
-      const model = this.library.get(job.request.modelId)
-      if (!model?.usable) throw new Error('That model is no longer here.')
-      const graph = buildWorkflow(job.request, {
-        info: model, model: model.loaderName, partner: this.library.partnerOf(model)?.loaderName,
-        helpers: Object.fromEntries(helperIds(model).map((id) => [id, this.library.findHelper(id)!.loaderName])),
-        loras: job.request.loras.map(({ id, strength }) => {
-          const lora = this.library.get(id)
-          if (!lora) throw new Error('One of the add-ons is no longer here.')
-          return { name: lora.loaderName, strength }
-        }),
-        startImage: job.request.startImage, outputPrefix: `${new Date().toLocaleDateString('sv')}/${job.id}`
-      })
-      const files = await runWorkflow(url, graph, {
+      const events: RunEvents = {
         progress: (fraction, stage) => update(fraction >= 0 ? { progress: fraction, stage } : { stage }),
         preview: (preview) => update({ preview })
-      }, abort.signal)
+      }
+      const prefix = `${new Date().toLocaleDateString('sv')}/${job.id}`
+      let files: OutputFile[]
+      const source = job.source && this.galleryItem(job.source.id)
+      if (job.tool) {
+        if (!source) throw new Error('That picture is gone.')
+        files = await this.runTool(job.tool, source, url, prefix, events, abort.signal)
+      } else {
+        const model = this.library.get(job.request.modelId)
+        if (!model?.usable) throw new Error('That model is no longer here.')
+        files = (await runWorkflow(url, buildWorkflow(job.request, this.resolve(model, job.request, prefix)), events, abort.signal)).files
+      }
       const results: GalleryItem[] = []
       for (const [index, file] of files.entries()) {
         const id = `${job.id}-${index}`
         const path = join(this.dirs.output, file.subfolder, file.filename)
         const item: GalleryItem = { id, path, url: `easyai://picture/${id}${extname(path)}`, media: job.media, createdAt: Date.now(), modelTitle: job.modelTitle, request: job.request }
+        if (job.tool) Object.assign(item, await pngSize(path), { tools: [...(source?.tools ?? []), job.tool] })
         await writeJson(join(this.recordsDir, `${id}.json`), { ...item, path: join(file.subfolder, file.filename) })
         results.push(item)
       }
@@ -400,6 +422,62 @@ export class App {
       else update({ status: 'error', preview: undefined, error: errorText(error), errorDetail: error instanceof GenerationError ? error.detail : undefined }, true)
     } finally {
       this.jobAborts.delete(job.id)
+    }
+  }
+
+  /** Finds the files a request needs, under the names the engine knows them by. */
+  private resolve(model: LibraryModel, request: GenRequest, outputPrefix: string): Resolved {
+    return {
+      info: model, model: model.loaderName, partner: this.library.partnerOf(model)?.loaderName,
+      helpers: Object.fromEntries(helperIds(model).map((id) => [id, this.library.findHelper(id)!.loaderName])),
+      loras: request.loras.map(({ id, strength }) => {
+        const lora = this.library.get(id)
+        if (!lora) throw new Error('One of the add-ons is no longer here.')
+        return { name: lora.loaderName, strength }
+      }),
+      startImage: request.startImage, outputPrefix
+    }
+  }
+
+  private async runTool(tool: Tool, item: GalleryItem, url: string, prefix: string, events: RunEvents, signal: AbortSignal): Promise<OutputFile[]> {
+    const { width, height } = await pngSize(item.path)
+    if (tool.kind === 'upscale' && width * height * tool.scale ** 2 > MAX_UPSCALED) throw new GenerationError(`This picture is already ${width} × ${height}. Making it ${tool.scale}× bigger would be too much for most computers.`, '')
+    const helper = await this.fetchHelper(tool.kind === 'upscale' ? 'upscaler' : 'face-finder', events, signal)
+    const { name: image } = await this.useAsStartImage(item.id)
+    try {
+      if (tool.kind === 'upscale') return (await runWorkflow(url, buildUpscale(image, helper, tool.scale, prefix), events, signal)).files
+
+      const model = this.faceModel(item)
+      const search = buildFaceSearch(image, helper, width, height)
+      const { texts } = await runWorkflow(url, search.graph, events, signal)
+      const faces = mergeFaces(detectionTiles(width, height), search.nodes.map((node) => parseBoxes(texts[node])), width, height)
+      if (!faces.length) throw new GenerationError('No faces were found in this picture.', '')
+      const { area, multiple } = model.defaults!
+      const closeUp = Math.floor(Math.min(1024, Math.sqrt(area)) / multiple) * multiple
+      // Redrawing a face that is already bigger than the model can paint would only make it blurrier.
+      const regions = faces.map((face) => faceRegion(face, width, height)).filter((region) => region.size <= closeUp * 1.25)
+      if (!regions.length) throw new GenerationError('The faces here are already large, so redrawing them would only lose detail. Try this on a smaller version of the picture.', '')
+      const request: GenRequest = model.id === item.request.modelId
+        ? { ...item.request, startImage: undefined }
+        : { ...item.request, ...model.defaults!, startImage: undefined, loras: [] }
+      return (await runWorkflow(url, buildFaceFix(request, this.resolve(model, request, prefix), image, regions, closeUp, tool.strength), events, signal)).files
+    } finally {
+      await rm(join(this.dirs.input, image), { force: true })
+    }
+  }
+
+  /** Gets a small helper file the first time a tool needs it, and says so while it does. */
+  private async fetchHelper(id: string, events: RunEvents, signal: AbortSignal): Promise<string> {
+    const wanted = HELPERS[id]
+    for (let asked = false; ; asked = true) {
+      const have = this.library.findHelper(id)
+      if (have) return have.loaderName
+      const item = asked ? this.downloads.list().find((d) => d.file.key === `${wanted.repo}/${wanted.file}`) : this.downloads.add(helperFile(wanted), 'picture tools', true)
+      if (!item || item.status === 'paused') throw new GenerationError(`This needs the ${wanted.label}, and its download was stopped.`, '')
+      if (item.status === 'error') throw new GenerationError(`Could not get the ${wanted.label}. ${item.error}`, '')
+      events.progress(item.total ? item.received / item.total : 0, `Getting the ${wanted.label}, first time only`)
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      signal.throwIfAborted()
     }
   }
 
@@ -464,6 +542,27 @@ export class App {
     if (host === 'input') return join(this.dirs.input, name)
     return undefined
   }
+}
+
+/** 100 megapixels: a 2560 × 2560 picture made 4 times bigger. */
+const MAX_UPSCALED = 105e6
+
+/** Width and height from the first bytes of a PNG, which is what the engine always saves. */
+async function pngSize(path: string): Promise<{ width: number; height: number }> {
+  const file = await open(path)
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(24), 0, 24, 0)
+    if (bytesRead < 24 || buffer.toString('latin1', 1, 4) !== 'PNG') throw new Error('This picture can\'t be read.')
+    return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) }
+  } finally {
+    await file.close()
+  }
+}
+
+/** The detector answers with one list of faces per picture. */
+export function parseBoxes(text = '[]'): Box[] {
+  const frames = JSON.parse(text) as Box[] | Box[][]
+  return frames.flat().filter((box) => box.width > 0 && box.height > 0)
 }
 
 /** Network failures come with cryptic codes; say what they mean. */

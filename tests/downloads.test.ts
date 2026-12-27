@@ -23,6 +23,7 @@ beforeEach(async () => {
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
 })
 afterEach(async () => {
+  for (const downloads of made.splice(0)) await downloads.shutdown()
   server.closeAllConnections()
   server.close()
   await rm(dir, { recursive: true, force: true })
@@ -32,10 +33,15 @@ const file = (patch: Partial<RemoteFile> = {}): RemoteFile => ({
   site: 'huggingface', key: 'k', url: `${base}/f`, filename: 'f.safetensors', label: '', size: body.length, sha256, unsafeFormat: false,
   declaredKind: 'checkpoint', triggerWords: [], title: 'F', pageUrl: '', ...patch
 })
-const make = (token = '') => new Downloads(dir, {
+const made: Downloads[] = []
+const make = (token = '') => {
+  const downloads = new Downloads(dir, {
   fetch, token: () => token, changed: () => {},
   finished: async (item: DownloadItem, path) => { await rename(path, join(dir, item.file.filename)); done.push(item.id) }
 }, () => 5)
+  made.push(downloads)
+  return downloads
+}
 const until = async (check: () => boolean) => {
   for (let i = 0; i < 400 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 10))
   expect(check()).toBe(true)
@@ -82,6 +88,20 @@ it('does not pass the key on to another server', async () => {
   storage.close()
   expect(seen[0]).toBe('Bearer secret')
   expect(leaked).toBeUndefined()
+})
+
+it('lets urgent files past big ones', async () => {
+  handler = (req, res) => {
+    if (req.url === '/small') return serve(req, res)
+    res.writeHead(200, { 'content-length': body.length })
+    res.write(body.subarray(0, 1000))
+  }
+  const downloads = make()
+  for (const key of ['a', 'b', 'c']) downloads.add(file({ key }))
+  const small = downloads.add(file({ key: 'small', url: `${base}/small` }), undefined, true)
+  await until(() => small.status === 'done')
+  expect(downloads.list().map((d) => d.status)).toEqual(['downloading', 'downloading', 'queued', 'done'])
+  await downloads.shutdown()
 })
 
 it('pauses, survives a restart, and resumes', async () => {
