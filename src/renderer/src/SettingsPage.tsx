@@ -7,10 +7,16 @@ import { Dialog, useShell } from './ui'
 
 export function SettingsPage() {
   const { state, attempt } = useShell()
-  const { settings, hardware, engine } = state
+  const { hardware, engine } = state
+  // Show a change at once instead of waiting for it to be saved.
+  const [pending, setPending] = useState<Partial<Settings>>({})
+  const settings = { ...state.settings, ...pending }
   const [log, setLog] = useState<string>()
   const [options, setOptions] = useState(settings.engineOptions)
-  const save = (patch: Partial<Settings>) => void attempt(() => api.updateSettings(patch))
+  const save = (patch: Partial<Settings>) => {
+    setPending(patch)
+    void attempt(() => api.updateSettings(patch).finally(() => setPending({})))
+  }
   return (
     <div className="page settings">
       <h1>Settings</h1>
