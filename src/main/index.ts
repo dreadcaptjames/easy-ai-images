@@ -108,7 +108,6 @@ function createWindow(): void {
   window = new BrowserWindow({
     width: 1280, height: 840, minWidth: 900, minHeight: 620, title: 'Easy AI Images', autoHideMenuBar: true, backgroundColor: '#1c1d1f',
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false,
-      // The spell checker would download its word lists from Google.
       spellcheck: false
     }
   })
@@ -132,6 +131,9 @@ else {
 
   void app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_contents, permission, allow) => allow(permission === 'clipboard-sanitized-write' || permission === 'fullscreen'))
+    // The spell checker would download its word lists from Google, and this app promises to keep to itself.
+    session.defaultSession.setSpellCheckerEnabled(false)
+    session.defaultSession.setSpellCheckerLanguages([])
     protocol.handle('easyai', serveFile)
     try {
       await core.start()
