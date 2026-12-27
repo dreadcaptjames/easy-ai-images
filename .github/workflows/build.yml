@@ -24,8 +24,8 @@ jobs:
           - { os: ubuntu-latest, script: 'dist:linux', files: "dist/*.AppImage\ndist/*.deb" }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run typecheck
@@ -35,16 +35,17 @@ jobs:
         with: { name: 'easy-ai-images-${{ matrix.os }}', path: '${{ matrix.files }}', if-no-files-found: error }
 
   # The whole promise on a clean machine: install the engine, fetch a model, make a picture.
+  # Slow, so only for releases, by hand, or when the commit message says [smoke].
   smoke:
-    if: startsWith(github.ref, 'refs/tags/') || inputs.smoke
+    if: startsWith(github.ref, 'refs/tags/') || inputs.smoke || contains(github.event.head_commit.message, '[smoke]')
     strategy:
       fail-fast: false
       matrix: { os: [windows-latest, ubuntu-latest] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run fetch-uv

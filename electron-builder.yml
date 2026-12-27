@@ -18,3 +18,6 @@ linux:
   category: Graphics
   maintainer: Easy AI Images contributors <noreply@github.com>
   synopsis: Make pictures and video with AI on your own computer
+deb:
+  # xz saves a few MB and takes minutes.
+  compression: gz

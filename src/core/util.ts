@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { basename, dirname } from 'node:path'
+import { dirname, posix } from 'node:path'
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
@@ -26,7 +26,8 @@ export async function writeJson(path: string, value: unknown, mode?: number): Pr
 
 /** Turns a name from a website into one that is safe on both Windows and Linux. */
 export function safeFilename(name: string): string {
-  const last = basename(name.replace(/\\/g, '/'))
+  // Windows' own basename would mistake "a:b" for a drive letter.
+  const last = posix.basename(name.replace(/\\/g, '/'))
   // eslint-disable-next-line no-control-regex
   let clean = last.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^[.\s]+|[.\s]+$/g, '')
   if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(clean)) clean = `_${clean}`
