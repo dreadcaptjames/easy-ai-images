@@ -34,7 +34,7 @@ export function Choice<T extends string | number>({ label, value, options, onCha
   return (
     <div className="choice" role="radiogroup" aria-label={label}>
       {options.map((option) => (
-        <button key={option.value} role="radio" aria-checked={option.value === value} onClick={() => onChange(option.value)}>{option.icon}{option.label}</button>
+        <button key={option.value} type="button" role="radio" aria-checked={option.value === value} onClick={() => onChange(option.value)}>{option.icon}{option.label}</button>
       ))}
     </div>
   )

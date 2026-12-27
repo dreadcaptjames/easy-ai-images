@@ -22,6 +22,8 @@ The first start sets up a private copy of Python, PyTorch and ComfyUI in one fol
 | Memory | 16 GB | 32 GB |
 | System | Windows 10/11 or 64-bit Linux (Windows 11 for AMD) | |
 
+So far this has been tested on Windows and Linux without a graphics card. The graphics card setups follow ComfyUI's own instructions but have not been tried on real cards yet, so reports are welcome.
+
 ## Which models work
 
 | Pictures | Video |
@@ -37,6 +39,7 @@ npm install
 npm run fetch-uv     # the tool that installs the engine
 npm run dev          # start the app
 npm test             # fast tests
+npm run test:window  # drives the real window
 npm run smoke -- tests/generate.smoke.ts   # installs the real engine and makes a picture
 npm run dist:linux   # or dist:win
 ```

@@ -34,6 +34,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - if: runner.os == 'Linux'
+        run: node node_modules/electron/install.js && xvfb-run -a npm run test:window
       - run: npm run ${{ matrix.script }}
       - uses: actions/upload-artifact@v4
         with: { name: 'easy-ai-images-${{ matrix.os }}', path: '${{ matrix.files }}', if-no-files-found: error }
