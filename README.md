@@ -12,7 +12,7 @@ It runs [ComfyUI](https://github.com/Comfy-Org/ComfyUI) behind the scenes, so yo
 
 ## Install
 
-Installers for Windows (`.exe`) and Linux (`.AppImage`, `.deb`) come from the **Build** workflow in the Actions tab, or from Releases once one is published. They are not code-signed yet, so Windows shows a "Windows protected your PC" notice; choose *More info*, then *Run anyway*.
+Download the installer for Windows (`.exe`) or Linux (`.AppImage`, `.deb`) from the [latest release](https://github.com/dreadcaptjames/easy-ai-images/releases/latest). They are not code-signed yet, so Windows shows a "Windows protected your PC" notice; choose *More info*, then *Run anyway*.
 
 The first start sets up a private copy of Python, PyTorch and ComfyUI in one folder you choose. That needs an internet connection and about 16 GB of disk. To uninstall everything, remove the app and delete that folder (`EasyAI` in your home folder unless you changed it).
 
