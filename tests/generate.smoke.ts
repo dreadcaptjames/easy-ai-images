@@ -73,7 +73,8 @@ it('explains a crash and gets going again by itself', async () => {
   const model = await ensureStarter(app, 'sd15')
   const doomed = make(app, model, { steps: 100, width: 384, height: 384 })
   setTimeout(() => (app as unknown as { engine: { child: { kill(signal: string): void } } }).engine.child.kill('SIGKILL'), 4000)
-  await expect(doomed).rejects.toThrow(process.platform === 'win32' ? /engine/i : /ran out of memory/)
+  // On Windows it depends on timing whether the lost connection or the killed process is noticed first.
+  await expect(doomed).rejects.toThrow(process.platform === 'win32' ? /engine stopped|ran out of memory/ : /ran out of memory/)
   const job = await make(app, model, { steps: 2, width: 256, height: 256 })
   expect(job.results).toHaveLength(1)
 })
