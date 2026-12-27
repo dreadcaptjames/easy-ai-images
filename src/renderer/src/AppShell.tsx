@@ -25,6 +25,7 @@ export function AppShell() {
   useEvent('downloads', (downloads) => patch({ downloads }))
   useEvent('jobs', (jobs) => patch({ jobs }))
   useEvent('settings', (settings) => patch({ settings }))
+  useEvent('update', (update) => patch({ update }))
 
   const say = useCallback((text: string) => setNotice({ text, key: Date.now() }), [])
   const attempt = useCallback(async (work: () => Promise<unknown>) => {
@@ -54,7 +55,7 @@ export function AppShell() {
         <div className="shell">
           <nav aria-label="Main">
             {PAGES.map(({ id, label }) => <button key={id} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>{label}</button>)}
-            <div className="nav-foot"><DownloadSummary onOpen={() => setPage('models')} /><EngineStatus /></div>
+            <div className="nav-foot"><UpdateNotice /><DownloadSummary onOpen={() => setPage('models')} /><EngineStatus /></div>
           </nav>
           {/* Create stays alive in the background so a half-written prompt survives a trip to another page. */}
           <main hidden={page !== 'create'}><Create prefill={prefill} visible={page === 'create'} /></main>
@@ -66,6 +67,26 @@ export function AppShell() {
       )}
       <div className="notice" role="status" data-shown={Boolean(notice)}>{notice?.text}</div>
     </ShellContext>
+  )
+}
+
+export function UpdateNotice({ inSettings }: { inSettings?: boolean }) {
+  const { state, attempt } = useShell()
+  const { update } = state
+  const [later, setLater] = useState<string>()
+  if (!('version' in update) || !update.version || (!inSettings && later === update.version)) return null
+  return (
+    <div className="update">
+      <strong>{update.phase === 'ready' ? 'Update ready' : `Version ${update.version} is out`}</strong>
+      {update.phase === 'downloading' && <Bar label="Downloading the update" value={update.progress} />}
+      {update.phase === 'ready' && <small>The app closes for a moment and opens again.</small>}
+      {update.phase === 'error' && <small>{update.error}</small>}
+      <div className="actions">
+        {(update.phase === 'available' || update.phase === 'error') && <button onClick={() => void attempt(api.downloadUpdate)}>{update.phase === 'error' ? 'Try again' : 'Update'}</button>}
+        {update.phase === 'ready' && <button className="primary" onClick={() => void attempt(api.installUpdate)}>Restart now</button>}
+        {!inSettings && update.phase !== 'downloading' && <button className="quiet" onClick={() => setLater(update.version)}>Later</button>}
+      </div>
+    </div>
   )
 }
 

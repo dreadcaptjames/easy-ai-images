@@ -164,7 +164,17 @@ export interface Settings {
   embedSettings: boolean
   /** Passed to ComfyUI as they are, for people who know what they want. */
   engineOptions: string
+  /** Look for a new version of this app at start-up and once a day. */
+  checkForUpdates: boolean
 }
+
+export type UpdateState =
+  | { phase: 'idle' | 'checking' | 'current' }
+  /** Not installed in a way that can replace itself, such as when run from source. */
+  | { phase: 'unsupported' }
+  | { phase: 'available' | 'ready'; version: string }
+  | { phase: 'downloading'; version: string; progress: number }
+  | { phase: 'error'; version?: string; error: string }
 export interface SettingsView extends Settings { hasCivitaiToken: boolean; hasHuggingfaceToken: boolean; encryptedTokens: boolean }
 
 export interface InstallProgress { step: number; steps: number; label: string; detail: string }
@@ -241,6 +251,7 @@ export interface AppState {
   engine: EngineState
   downloads: DownloadItem[]
   jobs: Job[]
+  update: UpdateState
 }
 
 /** Everything the window can ask the app to do. */
@@ -281,6 +292,11 @@ export interface Api {
   gallery(): GalleryItem[]
   deleteGalleryItem(id: string): void
 
+  checkForUpdate(): void
+  downloadUpdate(): void
+  /** Closes the app, installs the downloaded version and opens it again. */
+  installUpdate(): void
+
   openExternal(url: string): void
   showInFolder(what: { gallery: string } | { model: string } | 'data'): void
 }
@@ -295,4 +311,5 @@ export interface AppEvents {
   models: null
   gallery: null
   settings: SettingsView
+  update: UpdateState
 }

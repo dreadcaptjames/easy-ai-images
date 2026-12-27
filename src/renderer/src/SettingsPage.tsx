@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { GpuVendor, Settings } from '../../shared/types'
 import { api } from './api'
+import { UpdateNotice } from './AppShell'
 import { TokenField } from './Models'
 import { GPU_LABELS } from './Setup'
 import { Dialog, useShell } from './ui'
@@ -58,7 +59,19 @@ export function SettingsPage() {
         <p className="hint">Opens the full node editor in your browser, with the same models. Everything ComfyUI can do is there if you ever want it.</p>
         <button disabled={engine.phase !== 'ready'} onClick={() => void attempt(api.openAdvanced)}>Open ComfyUI</button>
       </section>
-      <p className="hint">Easy AI Images {state.version}. It only contacts the internet to search, download models, and run setup.</p>
+      <section><h2>Updates</h2>
+        <p>You have version {state.version}.</p>
+        {state.update.phase === 'unsupported' ? <p className="hint">This copy can't update itself. New versions are on the <button className="link" onClick={() => void attempt(() => api.openExternal('https://github.com/dreadcaptjames/easy-ai-images/releases/latest'))}>releases page</button>.</p> : <>
+          <UpdateNotice inSettings />
+          {(state.update.phase === 'idle' || state.update.phase === 'current' || state.update.phase === 'checking' || (state.update.phase === 'error' && !state.update.version)) && <div className="actions">
+            <button disabled={state.update.phase === 'checking'} onClick={() => void attempt(api.checkForUpdate)}>{state.update.phase === 'checking' ? 'Checking…' : 'Check now'}</button>
+            {state.update.phase === 'current' && <span>This is the newest version.</span>}
+            {state.update.phase === 'error' && <span className="warn">{state.update.error}</span>}
+          </div>}
+          <label className="check"><input type="checkbox" checked={settings.checkForUpdates} onChange={(e) => save({ checkForUpdates: e.target.checked })} /><span>Look for new versions when the app starts<small>Asks GitHub once a day. Nothing is installed unless you say so.</small></span></label>
+        </>}
+      </section>
+      <p className="hint">The app only contacts the internet to search, download models, run setup{settings.checkForUpdates ? ', and look for new versions' : ''}.</p>
       {log !== undefined && <Dialog title="Engine log" onClose={() => setLog(undefined)} wide><pre className="log">{log || 'Nothing yet.'}</pre><button onClick={() => void navigator.clipboard.writeText(log)}>Copy</button></Dialog>}
     </div>
   )
