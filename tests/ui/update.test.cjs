@@ -93,8 +93,19 @@ function install() {
   const closed = new Promise((resolve) => old.app.process().once('exit', resolve))
   void old.page.evaluate(() => window.bridge.call('installUpdate', [])).catch(() => {})
   await closed
-  // The new version looks for updates when it starts, which shows it was opened again by itself.
-  await until('the new version to start by itself', () => asked.length > before)
+  if (windows) {
+    // Windows reopens the app through the desktop, without this test's settings, so look at the program itself.
+    const look = `(Get-Item '${exe}' -ErrorAction SilentlyContinue).VersionInfo.ProductVersion; @(Get-Process 'Easy AI Images' -ErrorAction SilentlyContinue).Count`
+    let seen
+    await until('the new version to start by itself', () => {
+      const now = execFileSync('powershell.exe', ['-NoProfile', '-Command', look], { encoding: 'utf8' }).trim().split(/\r?\n/).join(' running: ')
+      if (now !== seen) log('installed:', (seen = now))
+      return now.startsWith(NEXT) && !now.endsWith(' 0')
+    })
+  } else {
+    // The new version looks for updates when it starts, which shows it was opened again by itself.
+    await until('the new version to start by itself', () => asked.length > before)
+  }
   log('started again by itself')
   await new Promise((resolve) => setTimeout(resolve, 3000))
   if (windows) spawnSync('taskkill', ['/F', '/T', '/IM', 'Easy AI Images.exe'])
