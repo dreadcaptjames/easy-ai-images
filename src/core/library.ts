@@ -2,7 +2,7 @@ import { copyFile, link, mkdir, readdir, rename, rm, stat } from 'node:fs/promis
 import { basename, extname, isAbsolute, join, relative, sep } from 'node:path'
 import type { DownloadItem, FamilyId, HelperInfo, LibraryModel, ModelInfo, ModelKind, RemoteFile } from '../shared/types'
 import { FAMILIES, FOLDERS, HELPERS, helperIds, unsupportedReason } from './families'
-import { identify } from './identify'
+import { FAST, identify } from './identify'
 import { readLocalHeader } from './safetensors'
 import { newId, readJson, safeFilename, shortHash, writeJson } from './util'
 
@@ -70,6 +70,8 @@ export class Library {
     if (seen.kind === 'unknown' && info.kind === 'checkpoint') Object.assign(info, { hasTextEncoder: true, hasVae: true })
     info.family ??= note.family
     if (note.familyChosen) Object.assign(info, { family: note.familyChosen, variant: seen.family === note.familyChosen ? seen.variant : undefined })
+    // Many few-step models only say so on their page, not in the file name.
+    if (note.baseModel && FAST.test(note.baseModel) && info.kind !== 'lora') info.distilled = true
     const filename = basename(path)
     return {
       ...info, id: shortHash(path), path, filename, size, external, loaderName: relative(root, path),

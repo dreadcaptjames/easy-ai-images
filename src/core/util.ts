@@ -6,7 +6,12 @@ export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
 export const newId = () => randomBytes(8).toString('hex')
 export const shortHash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16)
-export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
+export function errorText(error: unknown): string {
+  if (!(error instanceof Error)) return String(error)
+  // Node hides the useful part of a network error one level down.
+  const { cause } = error
+  return cause instanceof Error && cause.message ? `${error.message}: ${cause.message}` : error.message
+}
 
 export async function readJson<T>(path: string, fallback: T): Promise<T> {
   try {

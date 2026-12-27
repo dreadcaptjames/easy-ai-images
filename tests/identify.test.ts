@@ -62,8 +62,8 @@ describe('identify', () => {
   })
 
   it('maps Civitai labels', () => {
-    expect(['Pony', 'Illustrious', 'SD 1.5', 'Flux.1 D', 'Flux.2 Klein 9B', 'ZImageTurbo', 'Wan Video 2.2 I2V-A14B', 'Other'].map(familyFromLabel))
-      .toEqual(['sdxl', 'sdxl', 'sd15', 'flux1', 'flux2', 'zimage', 'wan22-14b', undefined])
+    expect(['Pony', 'Illustrious', 'SD 1.5', 'Flux.1 D', 'Flux.2 Klein 9B', 'ZImageTurbo', 'Wan Video 2.2 I2V-A14B', 'Wan Video 2.7', 'Qwen 2.1', 'Flux.3 Klein', 'Other'].map(familyFromLabel))
+      .toEqual(['sdxl', 'sdxl', 'sd15', 'flux1', 'flux2', 'zimage', 'wan22-14b', undefined, undefined, undefined, undefined])
   })
 
   it('only matches add-ons to the right family', () => {

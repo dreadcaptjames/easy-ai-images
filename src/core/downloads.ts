@@ -6,7 +6,7 @@ import type { DownloadItem, RemoteFile, SiteId } from '../shared/types'
 import { errorText, newId, readJson, writeJson, type Fetch } from './util'
 
 const MAX_ACTIVE = 2
-const MAX_RETRIES = 6
+const MAX_RETRIES = 12
 const SPARE_BYTES = 1024 ** 3
 
 export interface DownloadHooks {
@@ -35,7 +35,7 @@ export class Downloads {
 
   async load(): Promise<void> {
     const saved = await readJson<DownloadItem[]>(this.indexPath, [])
-    this.items = saved.map((item) => ({ ...item, speed: 0, status: item.status === 'downloading' || item.status === 'checking' ? 'queued' : item.status }))
+    this.items = saved.filter((item) => item.status !== 'done').map((item) => ({ ...item, speed: 0, status: item.status === 'downloading' || item.status === 'checking' ? 'queued' : item.status }))
     this.pump()
   }
 

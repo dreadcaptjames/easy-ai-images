@@ -16,15 +16,19 @@ interface Model {
   stats?: { downloadCount?: number; thumbsUpCount?: number }; modelVersions?: Version[]
 }
 
-const BASE_MODELS: Record<FamilyId, string[]> = {
-  sd15: ['SD 1.5'], sd2: ['SD 2.1', 'SD 2.1 768'], sdxl: ['SDXL 1.0', 'Pony', 'Illustrious', 'NoobAI'], sd3: ['SD 3.5 Large', 'SD 3.5 Medium'],
-  flux1: ['Flux.1 D', 'Flux.1 S'], flux2: ['Flux.2 D', 'Flux.2 Klein 4B', 'Flux.2 Klein 9B'], chroma: ['Chroma'], zimage: ['ZImageTurbo', 'ZImageBase'], krea2: ['Krea 2'], qwen: ['Qwen'],
-  wan21: ['Wan Video 1.3B t2v', 'Wan Video 14B t2v', 'Wan Video 14B i2v 480p', 'Wan Video 14B i2v 720p'], 'wan22-5b': ['Wan Video 2.2 TI2V-5B'],
-  'wan22-14b': ['Wan Video 2.2 T2V-A14B', 'Wan Video 2.2 I2V-A14B']
+/** The site's own labels for each family; https://civitai.com/api/v1/enums lists them all. */
+export const BASE_MODELS: Record<FamilyId, string[]> = {
+  sd15: ['SD 1.4', 'SD 1.5', 'SD 1.5 LCM', 'SD 1.5 Hyper'], sd2: ['SD 2.0', 'SD 2.0 768', 'SD 2.1', 'SD 2.1 768'],
+  sdxl: ['SDXL 1.0', 'SDXL 1.0 LCM', 'SDXL Lightning', 'SDXL Hyper', 'SDXL Turbo', 'Pony', 'Illustrious', 'NoobAI'],
+  sd3: ['SD 3.5', 'SD 3.5 Large', 'SD 3.5 Large Turbo', 'SD 3.5 Medium'], flux1: ['Flux.1 D', 'Flux.1 S', 'Flux.1 Krea', 'Flux.1 Kontext'],
+  flux2: ['Flux.2 D', 'Flux.2 Klein 4B', 'Flux.2 Klein 4B-base', 'Flux.2 Klein 9B', 'Flux.2 Klein 9B-base'], chroma: ['Chroma'], zimage: ['ZImageTurbo', 'ZImageBase'],
+  krea2: ['Krea 2', 'Krea 2 Turbo'], qwen: ['Qwen'], wan21: ['Wan Video 1.3B t2v', 'Wan Video 14B t2v', 'Wan Video 14B i2v 480p', 'Wan Video 14B i2v 720p'],
+  'wan22-5b': ['Wan Video 2.2 TI2V-5B'], 'wan22-14b': ['Wan Video 2.2 T2V-A14B', 'Wan Video 2.2 I2V-A14B']
 }
 
 const KINDS: Record<string, ModelKind> = {
-  Checkpoint: 'checkpoint', LORA: 'lora', LoCon: 'lora', DoRA: 'lora', TextualInversion: 'embedding', VAE: 'vae', Controlnet: 'controlnet', Upscaler: 'upscaler'
+  Checkpoint: 'checkpoint', LORA: 'lora', LoCon: 'lora', DoRA: 'lora', TextualInversion: 'embedding', VAE: 'vae', Controlnet: 'controlnet', Upscaler: 'upscaler',
+  UNet: 'diffusion_model', TextEncoder: 'text_encoder', CLIP: 'text_encoder', CLIPVision: 'clip_vision'
 }
 
 /** Picture ratings are bit flags: 1 PG, 2 PG-13, 4 R, 8 X, 16 XXX. Older answers use words. */
@@ -37,7 +41,7 @@ function isMature(image: Image): boolean {
 export async function searchCivitai(fetch: Fetch, query: SearchQuery, token: string, showMature: boolean, signal?: AbortSignal): Promise<SearchPage> {
   const params = new URLSearchParams({ limit: '30', sort: query.sort === 'newest' ? 'Newest' : 'Most Downloaded', period: 'AllTime', nsfw: String(showMature) })
   if (query.text.trim()) params.set('query', query.text.trim())
-  for (const type of query.type === 'lora' ? ['LORA', 'LoCon', 'DoRA'] : ['Checkpoint']) params.append('types', type)
+  for (const type of query.type === 'lora' ? ['LORA', 'LoCon', 'DoRA'] : ['Checkpoint', 'UNet']) params.append('types', type)
   if (query.family) for (const base of BASE_MODELS[query.family]) params.append('baseModels', base)
   if (query.cursor) params.set('cursor', query.cursor)
 

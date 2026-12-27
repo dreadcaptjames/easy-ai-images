@@ -47,12 +47,13 @@ export class App {
   private jobs: Job[] = []
   private jobAborts = new Map<string, AbortController>()
   private working = false
+  private restartDue = false
   private items: GalleryItem[] = []
 
   constructor(private platform: Platform) {}
 
   async start(): Promise<void> {
-    const defaults: SavedSettings = { dataDir: this.platform.defaultDataDir, extraModelDirs: [], gpu: 'auto', showMature: false, embedSettings: true, tokens: {} }
+    const defaults: SavedSettings = { dataDir: this.platform.defaultDataDir, extraModelDirs: [], gpu: 'auto', showMature: false, embedSettings: true, engineOptions: '', tokens: {} }
     this.settings = { ...defaults, ...(await readJson<Partial<SavedSettings>>(this.settingsPath, {})) }
     this.hardware = await detectHardware()
     await this.openDataDir()
@@ -99,7 +100,7 @@ export class App {
 
   async updateSettings(patch: Partial<Settings>): Promise<void> {
     const before = { ...this.settings }
-    const allowed: (keyof Settings)[] = ['dataDir', 'extraModelDirs', 'gpu', 'showMature', 'embedSettings']
+    const allowed: (keyof Settings)[] = ['dataDir', 'extraModelDirs', 'gpu', 'showMature', 'embedSettings', 'engineOptions']
     for (const key of allowed) if (patch[key] !== undefined) Object.assign(this.settings, { [key]: patch[key] })
     const moved = before.dataDir !== this.settings.dataDir
     if (moved && this.engineState.phase === 'installing') {
@@ -117,9 +118,9 @@ export class App {
       this.platform.emit('downloads', this.downloads.list())
       this.platform.emit('gallery', null)
       if (this.engineState.phase === 'stopped') void this.startEngine()
-    } else if (patch.extraModelDirs || patch.embedSettings !== undefined) {
+    } else if (patch.extraModelDirs || patch.embedSettings !== undefined || patch.engineOptions !== undefined) {
       await this.library.scan()
-      if (this.engine) void this.startEngine()
+      if (this.engine) this.restartWhenIdle()
     }
     this.platform.emit('models', null)
   }
@@ -187,21 +188,35 @@ export class App {
   /** Starts, or restarts, one at a time no matter how often it is asked. */
   startEngine(): Promise<void> {
     return (this.engineWork = this.engineWork.then(async () => {
-      await this.engine?.stop()
       this.setEngine({ phase: 'starting' })
+      await this.engine?.stop()
       const engine = (this.engine = new Engine({
         paths: enginePaths(this.dirs.engine), folders: { base: this.dirs.base, models: this.dirs.models, output: this.dirs.output, input: this.dirs.input },
-        extraModelDirs: this.settings.extraModelDirs, cpu: this.vendor === 'cpu', embedSettings: this.settings.embedSettings,
-        onExit: (error) => { if (this.engine === engine) this.setEngine({ phase: 'crashed', error }) }
+        extraModelDirs: this.settings.extraModelDirs, cpu: this.vendor === 'cpu', embedSettings: this.settings.embedSettings, extraArgs: this.settings.engineOptions.split(/\s+/).filter(Boolean),
+        onExit: (error) => {
+          if (this.engine !== engine) return
+          this.setEngine({ phase: 'crashed', error })
+          // Each crash uses up the job that caused it, so this can't go round forever.
+          if (this.jobs.some((j) => j.status === 'waiting')) void this.startEngine()
+        }
       }))
       try {
         await engine.start()
         this.setEngine({ phase: 'ready', url: engine.url, device: engine.device })
         void this.work()
       } catch (error) {
-        if (this.engine === engine) this.setEngine({ phase: 'crashed', error: errorText(error) })
+        if (this.engine !== engine) return
+        this.setEngine({ phase: 'crashed', error: errorText(error) })
+        for (const job of this.jobs) if (job.status === 'waiting') Object.assign(job, { status: 'error', error: `The image engine could not start. ${errorText(error).split('\n')[0]}`, errorDetail: this.engineLog().slice(-4000) })
+        this.platform.emit('jobs', this.jobs)
       }
     }))
+  }
+
+  /** Changing a setting must not throw away a video that has been cooking for ten minutes. */
+  private restartWhenIdle(): void {
+    if (this.working) this.restartDue = true
+    else void this.startEngine()
   }
 
   engineLog = () => [...this.installLog, this.engine?.logText() ?? ''].join('\n')
@@ -308,7 +323,8 @@ export class App {
     this.jobs = [...this.jobs.filter(open), job, ...this.jobs.filter((j) => !open(j)).slice(0, 20)]
     this.jobAborts.set(job.id, new AbortController())
     this.platform.emit('jobs', this.jobs)
-    void this.work()
+    if (this.engineState.phase === 'crashed') void this.startEngine()
+    else void this.work()
   }
 
   cancelJob(id: string): void {
@@ -326,6 +342,11 @@ export class App {
         const job = this.jobs.find((j) => j.status === 'waiting')
         if (!job || this.engineState.phase !== 'ready') return
         await this.runJob(job, this.engineState.url)
+        if (this.restartDue) {
+          this.restartDue = false
+          void this.startEngine() // which carries on with the queue once it is up
+          return
+        }
       }
     } finally {
       this.working = false
@@ -372,11 +393,23 @@ export class App {
       update({ status: 'done', progress: 1, preview: undefined, results }, true)
       this.platform.emit('gallery', null)
     } catch (error) {
+      // If the whole engine went down, it knows better than the broken connection what happened.
+      const crash = error instanceof GenerationError || abort.signal.aborted ? undefined : await this.crashReason(url)
       if (abort.signal.aborted) update({ status: 'cancelled', preview: undefined }, true)
+      else if (crash) update({ status: 'error', preview: undefined, error: crash, errorDetail: this.engineLog().slice(-4000) }, true)
       else update({ status: 'error', preview: undefined, error: errorText(error), errorDetail: error instanceof GenerationError ? error.detail : undefined }, true)
     } finally {
       this.jobAborts.delete(job.id)
     }
+  }
+
+  private async crashReason(url: string): Promise<string | undefined> {
+    const engine = this.engine
+    for (let i = 0; i < 20 && engine?.url === url; i++) {
+      if (engine.failure) return engine.failure
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    return engine?.failure
   }
 
   // ---- gallery and start pictures

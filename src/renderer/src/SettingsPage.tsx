@@ -9,6 +9,7 @@ export function SettingsPage() {
   const { state, attempt } = useShell()
   const { settings, hardware, engine } = state
   const [log, setLog] = useState<string>()
+  const [options, setOptions] = useState(settings.engineOptions)
   const save = (patch: Partial<Settings>) => void attempt(() => api.updateSettings(patch))
   return (
     <div className="page settings">
@@ -42,6 +43,11 @@ export function SettingsPage() {
           <button onClick={() => void attempt(api.restartEngine)}>Restart</button><button onClick={() => void attempt(api.installEngine)}>Run setup again</button>
           <button onClick={() => void attempt(async () => setLog(await api.engineLog()))}>Show log</button>
         </div>
+        <form className="token" onSubmit={(e) => { e.preventDefault(); save({ engineOptions: options }) }}>
+          <label className="field">Extra ComfyUI options<input value={options} spellCheck={false} placeholder="--lowvram" onChange={(e) => setOptions(e.target.value)} /></label>
+          <button disabled={options === settings.engineOptions}>Save</button>
+        </form>
+        <p className="hint">Leave this empty unless you know what you need. If the engine won't start afterwards, clear it.</p>
         <h3>Advanced ComfyUI view</h3>
         <p className="hint">Opens the full node editor in your browser, with the same models. Everything ComfyUI can do is there if you ever want it.</p>
         <button disabled={engine.phase !== 'ready'} onClick={() => void attempt(api.openAdvanced)}>Open ComfyUI</button>

@@ -160,6 +160,8 @@ export interface Settings {
   gpu: 'auto' | GpuVendor
   showMature: boolean
   embedSettings: boolean
+  /** Passed to ComfyUI as they are, for people who know what they want. */
+  engineOptions: string
 }
 export interface SettingsView extends Settings { hasCivitaiToken: boolean; hasHuggingfaceToken: boolean; encryptedTokens: boolean }
 

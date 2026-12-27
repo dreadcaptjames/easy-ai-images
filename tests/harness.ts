@@ -15,12 +15,21 @@ export async function makeApp(): Promise<App> {
     secrets: { available: false, lock: (t) => t, unlock: (t) => t }, emit: () => {},
     torchArgs: process.env.EASYAI_TORCH_ARGS?.split(' ')
   })
+  current = app
   await app.start()
+  if (process.env.EASYAI_ENGINE_OPTIONS !== undefined) await app.updateSettings({ engineOptions: process.env.EASYAI_ENGINE_OPTIONS })
   return app
 }
 
-export async function until(what: string, check: () => boolean | Promise<boolean>): Promise<void> {
-  while (!(await check())) await new Promise((resolve) => setTimeout(resolve, 500))
+let current: App | undefined
+
+/** Waits, but not forever, and says what was going on when it gives up. */
+export async function until(what: string, check: () => boolean | Promise<boolean>, minutes = 15): Promise<void> {
+  const deadline = Date.now() + minutes * 60_000
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error(`Gave up waiting for: ${what}\n${JSON.stringify(current?.state().engine)}\n${JSON.stringify(current?.state().jobs.map((j) => [j.status, j.stage, j.progress]))}\n${current?.engineLog().slice(-4000)}`)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
   console.log(`[${new Date().toISOString().slice(11, 19)}] ${what}`)
 }
 

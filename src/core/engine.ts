@@ -8,9 +8,20 @@ import { newId } from './util'
 
 /** Runs ComfyUI, and makes it quit if this app disappears, so nothing is left hogging the graphics card. */
 const LAUNCHER = `import os, runpy, sys, threading
+parent = int(sys.argv.pop(1))
 def watch():
-    while sys.stdin.buffer.read(1):
-        pass
+    if os.name == "nt":
+        # Waiting on stdin here would deadlock: Windows blocks other threads that touch it while loading libraries.
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        handle = kernel.OpenProcess(0x00100000, False, parent)
+        if not handle:
+            return
+        kernel.WaitForSingleObject(ctypes.c_void_p(handle), 0xFFFFFFFF)
+    else:
+        while sys.stdin.buffer.read(1):
+            pass
     os._exit(0)
 threading.Thread(target=watch, daemon=True).start()
 main = sys.argv[1]
@@ -27,6 +38,7 @@ export interface EngineOptions {
   extraModelDirs: string[]
   cpu: boolean
   embedSettings: boolean
+  extraArgs?: string[]
   onExit(error: string): void
 }
 
@@ -38,6 +50,8 @@ export class Engine {
   private stopping = false
   url = ''
   device = ''
+  /** Why it went down by itself, if it did. */
+  failure?: string
 
   constructor(private options: EngineOptions) {}
 
@@ -47,7 +61,7 @@ export class Engine {
     const launcher = join(paths.root, 'launch.py')
     await writeFile(launcher, LAUNCHER)
     const args = [
-      launcher, join(paths.comfy, 'main.py'), '--listen', '127.0.0.1', '--disable-auto-launch', '--disable-partner-nodes', '--preview-method', 'auto',
+      launcher, String(process.pid), join(paths.comfy, 'main.py'), '--listen', '127.0.0.1', '--disable-auto-launch', '--disable-partner-nodes', '--preview-method', 'auto',
       '--base-directory', folders.base, '--models-directory', folders.models, '--output-directory', folders.output, '--input-directory', folders.input
     ]
     if (this.options.extraModelDirs.length) {
@@ -60,17 +74,21 @@ export class Engine {
     if (!this.options.embedSettings) args.push('--disable-metadata')
 
     const port = await freePort()
-    args.push('--port', String(port))
+    // Last, so the app can always find the engine whatever else was asked for.
+    args.push(...(this.options.extraArgs ?? []), '--port', String(port))
     this.url = `http://127.0.0.1:${port}`
-    const child = spawn(paths.python, args, { cwd: paths.comfy, env: { ...cleanEnv(), PYTHONUNBUFFERED: '1' }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+    const child = spawn(paths.python, args, { cwd: paths.comfy, env: { ...cleanEnv(), PYTHONUNBUFFERED: '1' }, stdio: [process.platform === 'win32' ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true })
     this.child = child
-    child.stdin!.on('error', () => {})
+    child.stdin?.on('error', () => {})
     let exited: string | undefined
     for (const stream of [child.stdout!, child.stderr!]) stream.setEncoding('utf8').on('data', (text: string) => this.remember(text))
     child.on('error', (error) => { exited ??= error.message })
-    child.on('close', (code) => {
-      exited ??= `The image engine stopped (code ${code}).`
-      if (!this.stopping && this.device) this.options.onExit(explainCrash(this.logText()) ?? exited)
+    child.on('close', (code, killer) => {
+      // Linux ends the biggest program when memory runs out, without giving it a chance to say anything.
+      exited ??= killer === 'SIGKILL' ? OUT_OF_MEMORY : `The image engine stopped (code ${code ?? killer}).`
+      if (this.stopping || !this.device) return
+      this.failure = explainCrash(this.logText()) ?? exited
+      this.options.onExit(this.failure)
     })
 
     const deadline = Date.now() + 5 * 60_000
@@ -93,8 +111,8 @@ export class Engine {
     const child = this.child
     if (!child || child.exitCode !== null || child.signalCode !== null) return
     const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
-    child.stdin!.end()
-    const timer = setTimeout(() => child.kill('SIGKILL'), 5000)
+    child.stdin?.end()
+    const timer = setTimeout(() => child.kill('SIGKILL'), child.stdin ? 5000 : 0)
     await closed
     clearTimeout(timer)
   }
@@ -108,10 +126,13 @@ export class Engine {
   }
 }
 
+const OUT_OF_MEMORY = 'Your computer ran out of memory for this one. Try a smaller size, fewer pictures at once, or a lighter model.'
+
 function explainCrash(log: string): string | undefined {
   if (/Torch not compiled with CUDA|no kernel image is available|Found no NVIDIA driver|NVIDIA driver on your system is too old/i.test(log)) {
     return 'The graphics card driver is missing or too old. Update your graphics driver, then restart the engine.'
   }
+  if (/DefaultCPUAllocator|MemoryError|paging file is too small/i.test(log.slice(-4000))) return OUT_OF_MEMORY
   return undefined
 }
 
@@ -232,7 +253,7 @@ function stageName(type = ''): string {
 export function explainError(type: string, message: string, trace: string): Error {
   const detail = `${type}: ${message}\n${trace}`
   if (/OutOfMemory|out of memory|not enough memory|can't allocate/i.test(`${type} ${message}`)) {
-    return new GenerationError('Your computer ran out of memory for this one. Try a smaller size, fewer pictures at once, or a lighter model.', detail)
+    return new GenerationError(OUT_OF_MEMORY, detail)
   }
   if (/size mismatch|shapes cannot be multiplied|Error\(s\) in loading/i.test(message)) {
     return new GenerationError("These files don't fit together. An add-on may be made for a different kind of model.", detail)

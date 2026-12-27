@@ -1,7 +1,7 @@
 import type { FamilyId, ModelInfo, ModelKind } from '../shared/types'
 import type { TensorShapes } from './safetensors'
 
-const FAST = /turbo|lightning|hyper|lcm|dmd|distill|schnell|(^|[^a-z0-9])\d{1,2}[-_ ]?steps?([^a-z]|$)/i
+export const FAST = /turbo|lightning|hyper|lcm|dmd|distill|schnell|(^|[^a-z0-9])\d{1,2}[-_ ]?steps?([^a-z]|$)/i
 
 /**
  * Works out what a model file is from the names and shapes of its tensors, using the same
@@ -152,8 +152,8 @@ export function familyFromLabel(label: string | undefined): FamilyId | undefined
   if (/chroma/.test(text)) return 'chroma'
   if (/z-?\s?image/.test(text)) return 'zimage'
   if (/krea ?2/.test(text)) return 'krea2'
-  if (/^qwen/.test(text)) return /2\.1/.test(text) ? undefined : 'qwen'
-  if (/wan.*2\.2/.test(text)) return /5b/.test(text) ? 'wan22-5b' : 'wan22-14b'
-  if (/wan/.test(text)) return 'wan21'
+  if (/^qwen$/.test(text)) return 'qwen'
+  if (/^wan video 2\.2/.test(text)) return /5b/.test(text) ? 'wan22-5b' : 'wan22-14b'
+  if (/^wan video (1\.3b|14b)/.test(text)) return 'wan21'
   return undefined
 }
