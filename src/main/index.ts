@@ -4,7 +4,15 @@ import { readFile, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { App } from '../core/app'
-import type { Api, ApiName, AsyncApi } from '../shared/types'
+import type { Api, ApiName, AppEvents, AsyncApi } from '../shared/types'
+import { Updater } from './updater'
+
+// The spell checker would download its word lists from Google, and this app promises to keep to itself.
+// The updater has a session of its own, so this has to cover every session there is.
+app.on('session-created', (created) => {
+  created.setSpellCheckerEnabled(false)
+  created.setSpellCheckerLanguages([])
+})
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'easyai', privileges: { secure: true, stream: true, supportFetchAPI: true } }])
 
@@ -14,6 +22,7 @@ const uv = app.isPackaged ? join(process.resourcesPath, 'uv', uvName) : join(app
 if (process.env.EASYAI_USER_DATA) app.setPath('userData', process.env.EASYAI_USER_DATA)
 
 let window: BrowserWindow | undefined
+const emit = <K extends keyof AppEvents>(event: K, value: AppEvents[K]) => { if (window && !window.isDestroyed()) window.webContents.send('event', event, value) }
 const core = new App({
   version: app.getVersion(),
   configDir: app.getPath('userData'),
@@ -26,15 +35,18 @@ const core = new App({
     lock: (text) => (safeStorage.isEncryptionAvailable() ? `enc:${safeStorage.encryptString(text).toString('base64')}` : `raw:${text}`),
     unlock: (text) => (text.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(text.slice(4), 'base64')) : text.slice(4))
   },
-  emit: (event, value) => { if (window && !window.isDestroyed()) window.webContents.send('event', event, value) },
+  emit,
   torchArgs: process.env.EASYAI_TORCH_ARGS?.split(' ')
 })
+
+const updater = new Updater((state) => emit('update', state), () => core.settings.checkForUpdates)
+let installing = false
 
 const pictures = [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }]
 const pick = async (options: Electron.OpenDialogOptions) => (await dialog.showOpenDialog(window!, options)).filePaths[0] as string | undefined
 
 const api: AsyncApi = {
-  getState: async () => core.state(),
+  getState: async () => ({ ...core.state(), update: updater.state }),
   updateSettings: (patch) => core.updateSettings(patch),
   setToken: (site, token) => core.setToken(site, token),
   chooseFolder: async (title) => (await pick({ title, properties: ['openDirectory', 'createDirectory'] })) ?? null,
@@ -76,6 +88,15 @@ const api: AsyncApi = {
   gallery: async () => core.gallery(),
   deleteGalleryItem: (id) => core.deleteGalleryItem(id),
 
+  checkForUpdate: () => updater.check(true),
+  downloadUpdate: async () => { void updater.download() },
+  installUpdate: async () => {
+    if (updater.state.phase !== 'ready') return
+    if (core.busy) throw new Error('Something is still being made. Wait for it to finish, or stop it, then update.')
+    installing = true
+    app.quit()
+  },
+
   openExternal: (url) => openExternal(url),
   showInFolder: async (what) => {
     if (what === 'data') await shell.openPath(core.dirs.root)
@@ -85,6 +106,8 @@ const api: AsyncApi = {
     }
   }
 }
+
+const RELEASES = 'https://github.com/dreadcaptjames/easy-ai-images/releases/latest'
 
 async function openExternal(url: string): Promise<void> {
   if (new URL(url).protocol === 'https:') await shell.openExternal(url)
@@ -127,14 +150,20 @@ else {
   app.on('before-quit', (event) => {
     if (stopped) return
     event.preventDefault()
-    void core.stop().catch(() => {}).finally(() => { stopped = true; app.quit() })
+    updater.stop()
+    void core.stop().catch(() => {}).finally(async () => {
+      stopped = true
+      if (installing) {
+        // The new version starts before this one is quite gone, and must not think it is a second copy.
+        app.releaseSingleInstanceLock()
+        await updater.install().catch((error: Error) => dialog.showErrorBox('The update could not be installed', `${error.message}\n\nThis version still works. You can also get the new one from ${RELEASES}`))
+      }
+      app.quit()
+    })
   })
 
   void app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_contents, permission, allow) => allow(permission === 'clipboard-sanitized-write' || permission === 'fullscreen'))
-    // The spell checker would download its word lists from Google, and this app promises to keep to itself.
-    session.defaultSession.setSpellCheckerEnabled(false)
-    session.defaultSession.setSpellCheckerLanguages([])
     protocol.handle('easyai', serveFile)
     try {
       await core.start()
@@ -154,5 +183,6 @@ else {
       }
     })
     createWindow()
+    updater.start()
   })
 }

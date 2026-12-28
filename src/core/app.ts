@@ -54,12 +54,15 @@ export class App {
   constructor(private platform: Platform) {}
 
   async start(): Promise<void> {
-    const defaults: SavedSettings = { dataDir: this.platform.defaultDataDir, extraModelDirs: [], gpu: 'auto', showMature: false, embedSettings: true, engineOptions: '', tokens: {} }
+    const defaults: SavedSettings = { dataDir: this.platform.defaultDataDir, extraModelDirs: [], gpu: 'auto', showMature: false, embedSettings: true, engineOptions: '', checkForUpdates: true, tokens: {} }
     this.settings = { ...defaults, ...(await readJson<Partial<SavedSettings>>(this.settingsPath, {})) }
     this.hardware = await detectHardware()
     await this.openDataDir()
     if (await isInstalled(this.dirs.engine)) void this.startEngine()
   }
+
+  /** Whether closing the app now would throw away a picture or video in the making. */
+  get busy() { return this.jobs.some((j) => j.status === 'waiting' || j.status === 'running') }
 
   async stop(): Promise<void> {
     this.install?.abort()
@@ -95,13 +98,13 @@ export class App {
     return { ...settings, hasCivitaiToken: Boolean(tokens.civitai), hasHuggingfaceToken: Boolean(tokens.huggingface), encryptedTokens: this.platform.secrets.available }
   }
 
-  state(): AppState {
+  state(): Omit<AppState, 'update'> {
     return { platform: process.platform, version: this.platform.version, settings: this.settingsView(), hardware: this.hardware, engine: this.engineState, downloads: this.downloads.list(), jobs: this.jobs }
   }
 
   async updateSettings(patch: Partial<Settings>): Promise<void> {
     const before = { ...this.settings }
-    const allowed: (keyof Settings)[] = ['dataDir', 'extraModelDirs', 'gpu', 'showMature', 'embedSettings', 'engineOptions']
+    const allowed: (keyof Settings)[] = ['dataDir', 'extraModelDirs', 'gpu', 'showMature', 'embedSettings', 'engineOptions', 'checkForUpdates']
     for (const key of allowed) if (patch[key] !== undefined) Object.assign(this.settings, { [key]: patch[key] })
     const moved = before.dataDir !== this.settings.dataDir
     if (moved && this.engineState.phase === 'installing') {

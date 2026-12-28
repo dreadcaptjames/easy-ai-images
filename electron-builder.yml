@@ -21,3 +21,5 @@ linux:
 deb:
   # xz saves a few MB and takes minutes.
   compression: gz
+# Where installed copies look for new versions.
+publish: { provider: github, owner: dreadcaptjames, repo: easy-ai-images }

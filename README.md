@@ -9,6 +9,7 @@ It runs [ComfyUI](https://github.com/Comfy-Org/ComfyUI) behind the scenes, so yo
 - **Pictures and video**, from a description or from a picture you already have.
 - **Make bigger and Fix faces** on any finished picture. The original is always kept.
 - **Add-ons (LoRAs)** are only offered for models they fit.
+- **Updates itself** when you say so. It looks for new versions once a day, which you can turn off.
 - **No lock-in.** Pictures and models are ordinary files in one folder, you can use models you already have without copying them, and the full ComfyUI editor is one click away in Settings.
 
 ## Install

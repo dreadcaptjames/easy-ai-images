@@ -24,8 +24,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, script: 'dist:win', files: 'dist/*.exe' }
-          - { os: ubuntu-latest, script: 'dist:linux', files: "dist/*.AppImage\ndist/*.deb" }
+          - { os: windows-latest, script: 'dist:win', files: "dist/*.exe\ndist/*.blockmap\ndist/latest*.yml" }
+          - { os: ubuntu-latest, script: 'dist:linux', files: "dist/*.AppImage\ndist/*.deb\ndist/latest*.yml" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -37,6 +37,8 @@ jobs:
       - if: runner.os == 'Linux'
         run: node node_modules/electron/install.js && xvfb-run -a npm run test:window
       - run: npm run ${{ matrix.script }}
+      - name: Update an installed copy for real
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run test:update
       - uses: actions/upload-artifact@v4
         with: { name: 'easy-ai-images-${{ matrix.os }}', path: '${{ matrix.files }}', if-no-files-found: error }
 
@@ -70,7 +72,11 @@ jobs:
       # A release made by hand creates the tag itself. Fill it in if it has no files; never replace published ones.
       - run: |
           if files=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets | length' 2>/dev/null); then
-            [ "$files" -gt 0 ] || gh release upload "$GITHUB_REF_NAME" files/*
+            if [ "$files" -eq 0 ]; then
+              # The latest*.yml files announce the update to installed copies, so they go last.
+              gh release upload "$GITHUB_REF_NAME" $(ls files/* | grep -v '\.yml$')
+              gh release upload "$GITHUB_REF_NAME" files/*.yml
+            fi
           else
             gh release create "$GITHUB_REF_NAME" files/* --draft --generate-notes
           fi
